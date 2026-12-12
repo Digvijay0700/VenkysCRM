@@ -4,16 +4,43 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
-  const { user, loading } = useAuth();
+  const { user, role, loading } = useAuth();
+
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  const queryParams = new URLSearchParams(window.location.search);
+
+  const [setupMode] = useState(
+    queryParams.get("mode") === "set-password" ||
+    hashParams.get("type") === "invite" ||
+    hashParams.get("type") === "recovery"
+  );
+
+  const [setupComplete, setSetupComplete] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   if (loading) return <div className="auth-loading">Loading...</div>;
-  if (user) return <Navigate to="/dashboard" replace />;
+
+  if (user && role === "admin" && (!setupMode || setupComplete)) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
+  if (user && role === "employee" && (!setupMode || setupComplete)) {
+    return <Navigate to="/employee/dashboard" replace />;
+  }
+
+  if (user && !role) {
+    return (
+      <div className="auth-loading">
+        Unable to verify your CRM role. Contact Admin.
+      </div>
+    );
+  }
 
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -37,6 +64,39 @@ export default function Login() {
     }
   }
 
+  async function handleSetPassword(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (password.length < 8) {
+      setError("Password must contain at least 8 characters.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+
+      if (error) throw error;
+
+      setMessage("Password created successfully. Opening your CRM...");
+      setSetupComplete(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to set password. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleForgotPassword() {
     setError("");
     setMessage("");
@@ -52,20 +112,23 @@ export default function Login() {
       const { error } = await supabase.auth.resetPasswordForEmail(
         email.trim(),
         {
-          redirectTo: `${window.location.origin}/login`,
+          redirectTo: `${window.location.origin}/login?mode=set-password`,
         }
       );
 
       if (error) throw error;
-      setMessage("Password reset instructions have been sent if the account exists.");
+
+      setMessage("If the account exists, a password setup link has been sent.");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Unable to send reset email."
+        err instanceof Error ? err.message : "Unable to send password setup email."
       );
     } finally {
       setSubmitting(false);
     }
   }
+
+  const isSettingPassword = setupMode && !setupComplete;
 
   return (
     <main className="login-page">
@@ -91,67 +154,120 @@ export default function Login() {
           </div>
 
           <div className="login-heading">
-            <span className="login-tag">SECURE ACCESS</span>
-            <h2>Welcome back</h2>
-            <p>Sign in with your authorised company account.</p>
+            <span className="login-tag">
+              {isSettingPassword ? "ACCOUNT SETUP" : "SECURE ACCESS"}
+            </span>
+            <h2>
+              {isSettingPassword
+                ? "Create your password"
+                : "Welcome back"}
+            </h2>
+            <p>
+              {isSettingPassword
+                ? "Set a secure password to access the Bala Industries CRM."
+                : "Sign in with your authorised company account."}
+            </p>
           </div>
 
-          <form onSubmit={handleLogin} className="login-form">
-            <label htmlFor="login-email">Email address</label>
-            <input
-              id="login-email"
-              type="email"
-              placeholder="name@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="username"
-              required
-            />
-
-            <div className="login-password-label">
-              <label htmlFor="login-password">Password</label>
-              <button
-                type="button"
-                className="login-text-button"
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
+          {isSettingPassword && !user ? (
+            <div className="login-form">
+              <div className="login-error" role="alert">
+                This password setup link is invalid or expired. Request a new
+                password link from the login page.
+              </div>
             </div>
+          ) : (
+            <form
+              onSubmit={isSettingPassword ? handleSetPassword : handleLogin}
+              className="login-form"
+            >
+              {!isSettingPassword && (
+                <>
+                  <label htmlFor="login-email">Email address</label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    placeholder="name@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="username"
+                    required
+                  />
+                </>
+              )}
 
-            <input
-              id="login-password"
-              type={showPassword ? "text" : "password"}
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-            />
+              <div className="login-password-label">
+                <label htmlFor="login-password">
+                  {isSettingPassword ? "New password" : "Password"}
+                </label>
+                <button
+                  type="button"
+                  className="login-text-button"
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
 
-            <div className="login-forgot-row">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                placeholder={
+                  isSettingPassword ? "Create a password (8+ characters)" : "Enter your password"
+                }
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={isSettingPassword ? "new-password" : "current-password"}
+                minLength={isSettingPassword ? 8 : undefined}
+                required
+              />
+
+              {isSettingPassword && (
+                <>
+                  <label htmlFor="confirm-password">Confirm new password</label>
+                  <input
+                    id="confirm-password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter password again"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </>
+              )}
+
+              {!isSettingPassword && (
+                <div className="login-forgot-row">
+                  <button
+                    type="button"
+                    className="login-text-button"
+                    onClick={handleForgotPassword}
+                    disabled={submitting}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              )}
+
+              {error && <div className="login-error" role="alert">{error}</div>}
+              {message && <div className="login-success" role="status">{message}</div>}
+
               <button
-                type="button"
-                className="login-text-button"
-                onClick={handleForgotPassword}
+                type="submit"
+                className="login-submit"
                 disabled={submitting}
               >
-                Forgot password?
+                {submitting
+                  ? "Please wait..."
+                  : isSettingPassword
+                    ? "Set password"
+                    : "Sign in to CRM"}
+                {!submitting && <span>→</span>}
               </button>
-            </div>
-
-            {error && <div className="login-error" role="alert">{error}</div>}
-            {message && <div className="login-success" role="status">{message}</div>}
-
-            <button
-              type="submit"
-              className="login-submit"
-              disabled={submitting}
-            >
-              {submitting ? "Signing in..." : "Sign in to CRM"}
-              {!submitting && <span>→</span>}
-            </button>
-          </form>
+            </form>
+          )}
 
           <div className="login-security-note">
             <span>🔒</span>
