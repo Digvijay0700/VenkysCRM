@@ -241,6 +241,28 @@ input,select,textarea{font:inherit;border:1px solid #d9d2bd;border-radius:9px;pa
   font-weight: 600;
 }
 
+.auth-setup {
+  max-width: 560px;
+  margin: 24px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--text);
+}
+
+.auth-setup h1 {
+  margin-bottom: 12px;
+}
+
+.auth-setup p {
+  color: var(--mute);
+}
+
+.auth-setup code {
+  color: var(--gold-dark);
+}
+
 .topbar {
   display: flex;
   align-items: center;

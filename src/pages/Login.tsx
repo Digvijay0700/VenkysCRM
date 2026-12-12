@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
   const { user, loading } = useAuth();
+  const client = supabase;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -14,15 +15,34 @@ export default function Login() {
 
   if (loading) return <div className="auth-loading">Loading...</div>;
   if (user) return <Navigate to="/dashboard" replace />;
+  if (!client) {
+    return (
+      <main className="auth-loading">
+        <section className="auth-setup" role="alert">
+          <h1>CRM setup required</h1>
+          <p>Supabase is not configured, so sign-in is unavailable.</p>
+          <p>
+            Copy <code>.env.example</code> to <code>.env</code>, set{" "}
+            <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>,
+            then restart <code>npm run dev</code>.
+          </p>
+        </section>
+      </main>
+    );
+  }
 
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
     setMessage("");
+    if (!client) {
+      setError("Supabase configuration is missing.");
+      return;
+    }
     setSubmitting(true);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { error } = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
@@ -41,6 +61,11 @@ export default function Login() {
     setError("");
     setMessage("");
 
+    if (!client) {
+      setError("Supabase configuration is missing.");
+      return;
+    }
+
     if (!email.trim()) {
       setError("Enter your email address first.");
       return;
@@ -49,7 +74,7 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(
+      const { error } = await client.auth.resetPasswordForEmail(
         email.trim(),
         {
           redirectTo: `${window.location.origin}/login`,
