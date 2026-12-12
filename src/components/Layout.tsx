@@ -1,10 +1,34 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { MODULES } from "../modules";
 import { useAuth } from "../context/AuthContext";
 
+const ADMIN_MODULES = [
+  { path: "/admin/dashboard", label: "Dashboard" },
+  { path: "/admin/customers", label: "Customers" },
+  { path: "/admin/leads", label: "Leads" },
+  { path: "/admin/follow-ups", label: "Follow-ups" },
+  { path: "/admin/quotations", label: "Quotations" },
+  { path: "/admin/negotiations", label: "Negotiations" },
+  { path: "/admin/emails", label: "Emails" },
+  { path: "/admin/payments", label: "Payments" },
+  { path: "/admin/orders", label: "Hold & Handover" },
+  { path: "/admin/reports", label: "Reports" },
+  { path: "/admin/employees", label: "Employees" },
+];
+
+const EMPLOYEE_MODULES = [
+  { path: "/employee/dashboard", label: "Dashboard" },
+  { path: "/employee/customers", label: "Customers" },
+  { path: "/employee/leads", label: "Leads" },
+  { path: "/employee/follow-ups", label: "Follow-ups" },
+  { path: "/employee/quotations", label: "Quotations" },
+  { path: "/employee/negotiations", label: "Negotiations" },
+];
+
 export default function Layout() {
-  const { user, signOut } = useAuth();
+  const { user, role, signOut } = useAuth();
   const navigate = useNavigate();
+
+  const modules = role === "admin" ? ADMIN_MODULES : EMPLOYEE_MODULES;
 
   async function handleLogout() {
     try {
@@ -19,12 +43,13 @@ export default function Layout() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">Marketing CRM</div>
+        <div className="brand">BALA INDUSTRIES</div>
+        <div className="mute">{role === "admin" ? "Admin Panel" : "Employee Portal"}</div>
         <nav>
-          {MODULES.map((m) => (
+          {modules.map((m) => (
             <NavLink
               key={m.path}
-              to={"/" + m.path}
+              to={m.path}
               className={({ isActive }) => (isActive ? "on" : "")}
             >
               {m.label}
@@ -35,12 +60,11 @@ export default function Layout() {
 
       <div className="main">
         <header className="topbar">
-          <span>{user?.email ?? "CRM User"}</span>
+          <span>{user?.email ?? "CRM User"} · {role}</span>
           <button type="button" onClick={handleLogout}>
             Logout
           </button>
         </header>
-
         <main className="content">
           <Outlet />
         </main>

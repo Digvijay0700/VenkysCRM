@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useContext,
@@ -8,10 +9,14 @@ import {
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 
+export type UserRole = "admin" | "employee";
+
 type AuthContextType = {
   user: User | null;
   session: Session | null;
+  role: UserRole | null;
   loading: boolean;
+  isActive: boolean | null;
   signOut: () => Promise<void>;
 };
 
@@ -20,7 +25,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [role, setRole] = useState<UserRole | null>(null);
+  const [isActive, setIsActive] = useState<boolean | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [roleLoading, setRoleLoading] = useState(false);
 
   useEffect(() => {
     const client = supabase;
@@ -54,6 +62,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+
+    async function loadProfile() {
+      if (!user) {
+        setRole(null);
+        setIsActive(null);
+        setRoleLoading(false);
+        return;
+      }
+
+      setRoleLoading(true);
+
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("role, is_active")
+        .eq("id", user.id)
+        .single();
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Unable to load CRM profile:", error.message);
+        setRole(null);
+        setIsActive(null);
+      } else {
+        setRole(
+          data.role === "admin" || data.role === "employee"
+            ? data.role
+            : null
+        );
+        setIsActive(data.is_active === true);
+
+        if (data.is_active !== true) {
+          await supabase.auth.signOut();
+          if (!active) return;
+          setUser(null);
+          setSession(null);
+          setRole(null);
+          setIsActive(false);
+        }
+      }
+
+      setRoleLoading(false);
+    }
+
+    loadProfile();
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
   async function signOut() {
     if (!supabase) throw new Error("Supabase configuration is missing.");
     const { error } = await supabase.auth.signOut();
@@ -61,7 +122,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signOut }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        session,
+        role,
+        loading: authLoading || roleLoading,
+        isActive,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
