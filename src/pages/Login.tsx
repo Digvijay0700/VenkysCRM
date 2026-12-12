@@ -4,18 +4,8 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
-  const { user, role, loading } = useAuth();
-
-  const hashParams = new URLSearchParams(window.location.hash.slice(1));
-  const queryParams = new URLSearchParams(window.location.search);
-
-  const [setupMode] = useState(
-    queryParams.get("mode") === "set-password" ||
-    hashParams.get("type") === "invite" ||
-    hashParams.get("type") === "recovery"
-  );
-
-  const [setupComplete, setSetupComplete] = useState(false);
+  const { user, loading } = useAuth();
+  const client = supabase;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -25,20 +15,20 @@ export default function Login() {
   const [error, setError] = useState("");
 
   if (loading) return <div className="auth-loading">Loading...</div>;
-
-  if (user && role === "admin" && (!setupMode || setupComplete)) {
-    return <Navigate to="/admin/dashboard" replace />;
-  }
-
-  if (user && role === "employee" && (!setupMode || setupComplete)) {
-    return <Navigate to="/employee/dashboard" replace />;
-  }
-
-  if (user && !role) {
+  if (user) return <Navigate to="/dashboard" replace />;
+  if (!client) {
     return (
-      <div className="auth-loading">
-        Unable to verify your CRM role. Contact Admin.
-      </div>
+      <main className="auth-loading">
+        <section className="auth-setup" role="alert">
+          <h1>CRM setup required</h1>
+          <p>Supabase is not configured, so sign-in is unavailable.</p>
+          <p>
+            Copy <code>.env.example</code> to <code>.env</code>, set{" "}
+            <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>,
+            then restart <code>npm run dev</code>.
+          </p>
+        </section>
+      </main>
     );
   }
 
@@ -46,10 +36,14 @@ export default function Login() {
     e.preventDefault();
     setError("");
     setMessage("");
+    if (!client) {
+      setError("Supabase configuration is missing.");
+      return;
+    }
     setSubmitting(true);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { error } = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
@@ -101,6 +95,11 @@ export default function Login() {
     setError("");
     setMessage("");
 
+    if (!client) {
+      setError("Supabase configuration is missing.");
+      return;
+    }
+
     if (!email.trim()) {
       setError("Enter your email address first.");
       return;
@@ -109,7 +108,7 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(
+      const { error } = await client.auth.resetPasswordForEmail(
         email.trim(),
         {
           redirectTo: `${window.location.origin}/login?mode=set-password`,
