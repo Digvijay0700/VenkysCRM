@@ -16,6 +16,7 @@ import Negotiations from "./pages/Negotiations";
 import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuth } from "./context/AuthContext";
+import SalesQuoteRequest from "./pages/SalesQuoteRequest";
 
 const ADMIN_MODULES = [
   { path: "dashboard", label: "Admin Dashboard" },
@@ -63,6 +64,7 @@ export default function App() {
 
       <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
         <Route path="/admin" element={<Layout />}>
+          <Route path="quotations/new" element={<SalesQuoteRequest />} />
           <Route index element={<Navigate to="dashboard" replace />} />
           {ADMIN_MODULES.map((module) => (
             <Route
@@ -100,6 +102,7 @@ export default function App() {
 
       <Route element={<ProtectedRoute allowedRoles={["employee"]} />}>
         <Route path="/employee" element={<Layout />}>
+          <Route path="quotations/new" element={<SalesQuoteRequest />} />
           <Route index element={<Navigate to="dashboard" replace />} />
           {EMPLOYEE_MODULES.map((module) => (
             <Route

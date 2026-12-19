@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import RecordModal, { DetailSection } from "../components/RecordModal";
 
@@ -76,8 +76,8 @@ export default function FollowUps() {
 
     const [enquiryResult, followUpResult, holdResult] = await Promise.all([
       enquiryQuery,
-      supabase.from("follow_ups").select("*").order("scheduled_date", { ascending: true }),
-      supabase.from("hold_requests").select("enquiry_id, hold_until").eq("status", "Approved").gt("hold_until", new Date().toISOString()),
+      getSupabase().from("follow_ups").select("*").order("scheduled_date", { ascending: true }),
+      getSupabase().from("hold_requests").select("enquiry_id, hold_until").eq("status", "Approved").gt("hold_until", new Date().toISOString()),
     ]);
 
     if (enquiryResult.error) setError(enquiryResult.error.message);
@@ -98,6 +98,13 @@ export default function FollowUps() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const reminderId = searchParams.get("reminder");
+    if (!reminderId || loading) return;
+    const reminder = followUps.find((item) => item.id === reminderId);
+    if (reminder) setSelectedDetail(reminder);
+  }, [searchParams, loading, followUps]);
+
   const enquiryFor = (id: string) => enquiries.find((item) => item.id === id);
 
   const createFollowUp = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -113,7 +120,7 @@ export default function FollowUps() {
     setError("");
     setSuccess("");
 
-    const { error: insertError } = await supabase.from("follow_ups").insert({
+    const { error: insertError } = await getSupabase().from("follow_ups").insert({
       enquiry_id: enquiryId,
       employee_id: enquiries.find((item) => item.id === enquiryId)?.assigned_to || user.id,
       scheduled_date: scheduledDate,
@@ -123,7 +130,7 @@ export default function FollowUps() {
     if (insertError) {
       setError(insertError.message);
     } else {
-      const { data: updatedEnquiry, error: statusError } = await supabase.from("enquiries")
+      const { data: updatedEnquiry, error: statusError } = await getSupabase().from("enquiries")
         .update({ status: "Follow-up", updated_at: new Date().toISOString() })
         .eq("id", enquiryId)
         .neq("status", "Won")
@@ -196,7 +203,7 @@ export default function FollowUps() {
     }
 
     if (outcome === "no-followup") {
-      const { error: nextError } = await supabase.from("follow_ups").insert({
+      const { error: nextError } = await getSupabase().from("follow_ups").insert({
         enquiry_id: selected.enquiry_id,
         employee_id: selected.employee_id,
         scheduled_date: nextDate,

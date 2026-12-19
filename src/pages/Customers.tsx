@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import RecordModal, { DetailSection } from "../components/RecordModal";
 
@@ -79,7 +79,7 @@ export default function Customers() {
 
   async function loadCustomers() {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await getSupabase()
       .from("customers")
       .select("*")
       .eq("is_archived", canDelete ? showArchived : false)
@@ -215,7 +215,7 @@ export default function Customers() {
     setError("");
     setSuccess("");
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const { data: { user }, error: authError } = await getSupabase().auth.getUser();
     if (authError || !user) {
       setError(authError?.message ?? "Your session has expired. Please log in again.");
       setSaving(false);
@@ -239,11 +239,11 @@ export default function Customers() {
     }
 
     const result = editingId
-      ? await supabase
+      ? await getSupabase()
           .from("customers")
           .update({ ...values, updated_at: new Date().toISOString() })
           .eq("id", editingId)
-      : await supabase
+      : await getSupabase()
           .from("customers")
           .insert({ ...values, created_by: user.id });
 

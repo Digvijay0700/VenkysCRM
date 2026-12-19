@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { supabase } from "../lib/supabase";
+import { createPortal } from "react-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import RecordModal, { DetailSection } from "../components/RecordModal";
 
@@ -73,6 +75,8 @@ function normalizePhone(value: string) {
 
 export default function Enquiries() {
   const { user, role } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [products, setProducts] = useState<{
     id: string;
@@ -95,6 +99,10 @@ export default function Enquiries() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [savedEnquiry, setSavedEnquiry] = useState<{ enquiry_id:string; customer_id:string } | null>(null);
+  const [savedCustomerName, setSavedCustomerName] = useState("");
+  const [matchedCustomer, setMatchedCustomer] = useState<{customer_name:string;company_name:string|null}|null>(null);
+  const [countdown, setCountdown] = useState(3);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [showArchived, setShowArchived] = useState(false);
@@ -114,6 +122,32 @@ export default function Enquiries() {
   }[]>([]);
   const [reassignEmployeeId, setReassignEmployeeId] = useState("");
   const [reassignSaving, setReassignSaving] = useState(false);
+
+  useEffect(() => {
+    if (role === "employee" && searchParams.get("new") === "1") {
+      setShowForm(true);
+      setSearchParams((current) => { const next = new URLSearchParams(current); next.delete("new"); return next; }, { replace: true });
+    }
+  }, [role, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const phone = normalizePhone(form.phone);
+    if (!showForm || phone.length < 10) { setMatchedCustomer(null); return; }
+    let active = true;
+    void getSupabase().from("customers").select("customer_name,company_name,phone").then(({data}) => {
+      if (!active) return;
+      const match = data?.find((customer) => normalizePhone(customer.phone || "") === phone);
+      setMatchedCustomer(match ? {customer_name:match.customer_name,company_name:match.company_name} : null);
+    });
+    return () => { active = false; };
+  }, [form.phone, showForm]);
+
+  useEffect(() => {
+    if (!savedEnquiry) return;
+    setCountdown(3);
+    const timer = window.setInterval(() => setCountdown((n) => Math.max(0, n - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [savedEnquiry]);
 
   const [selectedEnquiry, setSelectedEnquiry] = useState<Enquiry | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<{
@@ -159,12 +193,12 @@ export default function Enquiries() {
     setError("");
 
     const [followUps, payments] = await Promise.all([
-      supabase.from("follow_ups")
+      getSupabase().from("follow_ups")
         .select("customer_response, completed_at")
         .eq("enquiry_id", item.id)
         .eq("is_completed", true)
         .order("completed_at", { ascending: false }),
-      supabase.rpc("admin_list_advance_payments", { p_enquiry_id: item.id }),
+      getSupabase().rpc("admin_list_advance_payments", { p_enquiry_id: item.id }),
     ]);
 
     if (followUps.error || payments.error) {
@@ -233,7 +267,7 @@ export default function Enquiries() {
       follow_up_date: selectedEnquiry.follow_up_date ?? "",
     });
     void (async () => {
-      const { data, error } = await supabase.from("enquiry_products").select("id, product_name, category, description, quantity, unit, requirements").eq("enquiry_id", selectedEnquiry.id).order("position");
+      const { data, error } = await getSupabase().from("enquiry_products").select("id, product_name, category, description, quantity, unit, requirements").eq("enquiry_id", selectedEnquiry.id).order("position");
       if (error) {
         setError(`Could not load enquiry products: ${error.message}`);
         return;
@@ -327,7 +361,7 @@ export default function Enquiries() {
       return;
     }
 
-    const { error: productsError } = await supabase.rpc("replace_enquiry_products", {
+    const { error: productsError } = await getSupabase().rpc("replace_enquiry_products", {
       p_enquiry_id: selectedEnquiry.id,
       p_products: cleanProducts,
     });
@@ -394,7 +428,7 @@ export default function Enquiries() {
     setError("");
     setMessage("");
 
-    const { error } = await supabase.rpc("admin_reassign_enquiry", {
+    const { error } = await getSupabase().rpc("admin_reassign_enquiry", {
       p_enquiry_id: selectedEnquiry.id,
       p_new_employee_id: reassignEmployeeId,
       p_reason: "Reassigned by Admin from Enquiries",
@@ -539,113 +573,40 @@ export default function Enquiries() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const cleanProducts = formProducts.map((product) => ({
-      product_name: product.product_name.trim(),
-      category: product.category.trim(),
-      description: product.description.trim(),
-      quantity: product.quantity.trim(),
-      unit: product.unit.trim(),
-      requirements: product.requirements.trim(),
-    }));
-    if (!cleanProducts.length || cleanProducts.some((product) => !product.product_name)) {
-      setError("Enter a product name for every product row.");
-      return;
-    }
-
     setSaving(true);
     setError("");
     setMessage("");
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    const phone = form.phone.trim();
+    if (!user) {
       setError("Your session could not be verified. Please log in again.");
       setSaving(false);
       return;
     }
-
-    const phone = form.phone.trim();
-    const normalizedPhone = normalizePhone(phone);
-
-    const { data: customers, error: lookupError } = await supabase
-      .from("customers")
-      .select("id, phone");
-
-    if (lookupError) {
-      setError(`Could not check existing customers: ${lookupError.message}`);
-      setSaving(false);
-      return;
-    }
-
-    const existingCustomer = (customers || []).find(
-      (customer) => normalizePhone(customer.phone || "") === normalizedPhone
-    );
-
-    let customerId = existingCustomer?.id;
-
-    if (!customerId) {
-      const { data: newCustomer, error: customerError } = await supabase
-        .from("customers")
-        .insert({
-          customer_name: form.customer_name.trim(),
-          company_name: form.company_name.trim() || null,
-          phone,
-          email: form.email.trim() || null,
-          location: form.location.trim() || null,
-          notes: form.notes.trim() || null,
-          created_by: user.id,
-        })
-        .select("id")
-        .single();
-
-      if (customerError || !newCustomer) {
-        setError(`Customer creation failed: ${customerError?.message || "Unknown error"}`);
-        setSaving(false);
-        return;
-      }
-
-      customerId = newCustomer.id;
-    }
-
-    const requestDetails = cleanProducts.map((product, index) =>
-      [
-        `Product ${index + 1}: ${product.product_name}`,
-        product.category ? `Category: ${product.category}` : "",
-        product.description ? `Specifications: ${product.description}` : "",
-        product.quantity ? `Quantity: ${product.quantity}` : "",
-        product.unit ? `Unit: ${product.unit}` : "",
-        product.requirements ? `Requirements: ${product.requirements}` : "",
-      ].filter(Boolean).join("\n")
-    ).join("\n\n") + (form.notes.trim() ? `\n\nEnquiry notes: ${form.notes.trim()}` : "");
-
-    const { data: enquiryId, error: transactionError } = await supabase.rpc(
-      "create_enquiry_with_products",
+    const { data, error: transactionError } = await getSupabase().rpc(
+      "create_customer_enquiry",
       {
-        p_customer_id: customerId,
         p_customer_name: form.customer_name.trim(),
         p_company_name: form.company_name.trim() || null,
         p_phone: phone,
         p_email: form.email.trim() || null,
-        p_source: form.source,
         p_location: form.location.trim() || null,
+        p_source: form.source,
         p_notes: form.notes.trim() || null,
         p_follow_up_date: form.follow_up_date || null,
-        p_products: cleanProducts,
-        p_request_details: requestDetails,
       }
     );
 
-    if (transactionError || !enquiryId) {
-      setError(`Enquiry and products were not saved: ${transactionError?.message || "Unknown error"}`);
+    if (transactionError || !data?.enquiry_id) {
+      setError(`Enquiry was not saved: ${transactionError?.message || "Unknown error"}`);
       setSaving(false);
       return;
     }
 
+    setSavedCustomerName([form.customer_name.trim(),form.company_name.trim()].filter(Boolean).join(", "));
     setForm(initialForm);
-    setFormProducts([blankProduct()]);
     setShowForm(false);
-    await loadEnquiries();
-    setMessage("Enquiry, all products, and Sales quotation request saved successfully.");
+    setSavedEnquiry(data);
 
     setSaving(false);
   }
@@ -669,7 +630,7 @@ export default function Enquiries() {
     setError("");
     setMessage("");
 
-    const { error: transactionError } = await supabase.rpc(
+    const { error: transactionError } = await getSupabase().rpc(
       "record_advance_payment_and_win",
       {
         p_enquiry_id: paymentEnquiry.id,
@@ -708,7 +669,7 @@ export default function Enquiries() {
     setError("");
     setMessage("");
 
-    const { error } = await supabase.from("sales_handovers").insert({
+    const { error } = await getSupabase().from("sales_handovers").insert({
       enquiry_id: handoverEnquiry.id,
       handed_over_by: user.id,
       notes: handoverNotes.trim() || null,
@@ -732,7 +693,7 @@ export default function Enquiries() {
     setHoldSaving(true);
     setError("");
     setMessage("");
-    const { error } = await supabase.from("hold_requests").insert({
+    const { error } = await getSupabase().from("hold_requests").insert({
       enquiry_id: holdEnquiry.id,
       requested_by: user.id,
       reason: holdReason.trim(),
@@ -891,140 +852,28 @@ export default function Enquiries() {
         </section>
       )}
 
-      {showForm && role === "employee" && (
-        <section className="enquiry-form-panel">
-          <h2>New Customer Enquiry</h2>
-          <form onSubmit={handleSubmit} className="enquiry-form">
-            <label>
-              Customer Name *
-              <input required value={form.customer_name}
-                onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
-                placeholder="Enter customer name" />
-            </label>
-            <label>
-              Company Name
-              <input value={form.company_name}
-                onChange={(e) => setForm({ ...form, company_name: e.target.value })}
-                placeholder="Enter company name" />
-            </label>
-            <label>
-              Phone Number *
-              <input required type="tel" value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                placeholder="Enter phone number" />
-            </label>
-            <label>
-              Email
-              <input type="email" value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="Enter email address" />
-            </label>
-            <label>
-              Enquiry Source *
-              <select value={form.source}
-                onChange={(e) => setForm({ ...form, source: e.target.value })}>
-                {sources.map((source) => <option key={source}>{source}</option>)}
-              </select>
-            </label>
-            <div className="product-list enquiry-full-width">
-              <div className="product-list-heading">
-                <h3>Products *</h3>
-                <button type="button" className="btn-secondary" onClick={() =>
-                  setFormProducts((current) => [...current, blankProduct()])
-                }>+ Add Product</button>
-              </div>
-              {formProducts.map((product, index) => (
-                <div className="product-row" key={`new-product-${index}`}>
-                  <label>
-                    Product category/name *
-                    <input required value={product.product_name}
-                      onChange={(event) => setFormProducts((current) => current.map((row, rowIndex) =>
-                        rowIndex === index ? { ...row, product_name: event.target.value } : row
-                      ))} placeholder="Select or enter product" />
-                    <select aria-label="Inventory product category" value=""
-                      onChange={(event) => {
-                        const selected = products.find((item) => item.name === event.target.value);
-                        setFormProducts((current) => current.map((row, rowIndex) =>
-                          rowIndex === index
-                            ? { ...row, product_name: event.target.value, category: selected?.category || row.category }
-                            : row
-                        ));
-                      }}>
-                      <option value="">Choose from inventory</option>
-                      {products.map((item) => <option key={item.id} value={item.name}>{item.name} - {item.category}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    Category
-                    <input value={product.category}
-                      onChange={(event) => setFormProducts((current) => current.map((row, rowIndex) =>
-                        rowIndex === index ? { ...row, category: event.target.value } : row
-                      ))} placeholder="Product category" />
-                  </label>
-                  <label>
-                    Description/specifications
-                    <textarea rows={2} value={product.description}
-                      onChange={(event) => setFormProducts((current) => current.map((row, rowIndex) =>
-                        rowIndex === index ? { ...row, description: event.target.value } : row
-                      ))} />
-                  </label>
-                  <label>
-                    Quantity *
-                    <input required value={product.quantity}
-                      onChange={(event) => setFormProducts((current) => current.map((row, rowIndex) =>
-                        rowIndex === index ? { ...row, quantity: event.target.value } : row
-                      ))} placeholder="e.g. 500" />
-                  </label>
-                  <label>
-                    Unit
-                    <input value={product.unit}
-                      onChange={(event) => setFormProducts((current) => current.map((row, rowIndex) =>
-                        rowIndex === index ? { ...row, unit: event.target.value } : row
-                      ))} placeholder="kg, pcs, litre" />
-                  </label>
-                  <label className="product-row-requirements">
-                    Requirements
-                    <textarea rows={2} value={product.requirements}
-                      onChange={(event) => setFormProducts((current) => current.map((row, rowIndex) =>
-                        rowIndex === index ? { ...row, requirements: event.target.value } : row
-                      ))} />
-                  </label>
-                  {formProducts.length > 1 && (
-                    <button type="button" className="btn-secondary product-remove"
-                      onClick={() => setFormProducts((current) => current.filter((_, rowIndex) => rowIndex !== index))}>
-                      Remove
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            <label>
-              Location
-              <input value={form.location}
-                onChange={(e) => setForm({ ...form, location: e.target.value })}
-                placeholder="City / State" />
-            </label>
-            <label>
-              Follow-up Date
-              <input type="date" value={form.follow_up_date}
-                onChange={(e) => setForm({ ...form, follow_up_date: e.target.value })} />
-            </label>
-            <label className="enquiry-full-width">
-              Notes
-              <textarea rows={3} value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="Additional enquiry details" />
-            </label>
-            <div className="enquiry-form-actions enquiry-full-width">
-              <button type="button" className="enquiry-cancel"
-                onClick={() => setShowForm(false)}>Cancel</button>
-              <button type="submit" disabled={saving}>
-                {saving ? "Saving..." : "Save Enquiry"}
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
+      {showForm && role === "employee" && createPortal((
+        <div className="quick-enquiry-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowForm(false); }}>
+          <section className="quick-enquiry-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-enquiry-title">
+            <button className="quick-enquiry-close" aria-label="Close" onClick={() => setShowForm(false)}>×</button>
+            <h2 id="quick-enquiry-title">New customer enquiry</h2>
+            <form onSubmit={handleSubmit} className="quick-enquiry-form">
+              <label>Customer name *<input autoFocus required value={form.customer_name} onChange={e=>setForm({...form,customer_name:e.target.value})}/></label>
+              <label>Company name<input value={form.company_name} onChange={e=>setForm({...form,company_name:e.target.value})}/></label>
+              <label>Phone *<input required type="tel" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/></label>
+              {matchedCustomer&&<p className="quick-enquiry-wide">Existing customer found: {matchedCustomer.customer_name}{matchedCustomer.company_name?`, ${matchedCustomer.company_name}`:""}. Saving adds a new enquiry to them.</p>}
+              <label>Email<input type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label>
+              <label>Enquiry source *<select value={form.source} onChange={e=>setForm({...form,source:e.target.value})}>{sources.map(source=><option key={source}>{source}</option>)}</select></label>
+              <label>Location<input placeholder="City / area" value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/></label>
+              <label>Next follow-up date<input type="date" value={form.follow_up_date} onChange={e=>setForm({...form,follow_up_date:e.target.value})}/></label>
+              <label className="quick-enquiry-wide">Notes<textarea rows={3} value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></label>
+              {error&&<p className="enquiry-error quick-enquiry-wide">{error}</p>}
+              <div className="quick-enquiry-actions quick-enquiry-wide"><button type="button" className="enquiry-cancel" onClick={()=>setShowForm(false)}>Cancel</button><button type="submit" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div>
+            </form>
+          </section>
+        </div>
+      ), document.body)}
+      {savedEnquiry && createPortal(<div className="quick-enquiry-backdrop"><section className="quick-enquiry-dialog" role="dialog" aria-modal="true" aria-labelledby="saved-title"><h2 id="saved-title">✓ Customer saved</h2><p>{savedCustomerName}</p><p>Create and send a quotation now?</p><p aria-live="polite">{countdown>0?`Choose in ${countdown}…`:"You can choose now."}</p><div className="quick-enquiry-actions"><button disabled={countdown>0} onClick={()=>{const id=savedEnquiry.enquiry_id;setSavedEnquiry(null);navigate(`/employee/quotations/new?enquiry=${id}`);}}>Yes, create quotation</button><button disabled={countdown>0} onClick={()=>{setSavedEnquiry(null);setMessage("Enquiry saved");void loadEnquiries();}}>Skip for now</button></div></section></div>, document.body)}
 
       {selectedEnquiry && (
         <RecordModal

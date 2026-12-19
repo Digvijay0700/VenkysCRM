@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { createPortal } from "react-dom";
-import { supabase } from "../lib/supabase";
+import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import RecordModal, { DetailSection } from "../components/RecordModal";
 import "./QuotationRequestPrint.css";
@@ -80,6 +82,7 @@ const revisionLabel = (revisionNumber: number) =>
   revisionNumber <= 1 ? "Q-001" : `Q-001-R${revisionNumber - 1}`;
 
 export default function Quotations() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, role } = useAuth();
   const isEmployee = role === "employee";
   const canManage = role === "admin" || isEmployee;
@@ -114,9 +117,9 @@ export default function Quotations() {
 
     const [e, r, u, p] = await Promise.all([
       enquiryQuery,
-      supabase.from("quotation_requests").select("*").order("requested_at", { ascending: false }),
-      supabase.from("quotation_updates").select("*").order("created_at", { ascending: false }),
-      supabase.from("enquiry_products").select("*").order("enquiry_id").order("position"),
+      getSupabase().from("quotation_requests").select("*").order("requested_at", { ascending: false }),
+      getSupabase().from("quotation_updates").select("*").order("created_at", { ascending: false }),
+      getSupabase().from("enquiry_products").select("*").order("enquiry_id").order("position"),
     ]);
 
     if (e.error) setError(e.error.message);
@@ -134,6 +137,16 @@ export default function Quotations() {
   }, [user, isEmployee]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  useEffect(() => {
+    if (!searchParams.has("requested")) return;
+    setSuccess("Pricing request sent to Sales. It will appear in the Sales Quotation Requests list.");
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("requested");
+      return next;
+    }, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!printData) return;
@@ -263,7 +276,7 @@ export default function Quotations() {
       return;
     }
 
-    const { data: nextRevision, error: receiveError } = await supabase.rpc(
+    const { data: nextRevision, error: receiveError } = await getSupabase().rpc(
       "record_quotation_received",
       {
         p_request_id: selectedRequest.id,
@@ -360,6 +373,7 @@ export default function Quotations() {
           <h1>Quotation Coordination</h1>
           <p className="quotations-subtitle">Coordinate quotation requests with Sales and track customer delivery.</p>
         </div>
+        {isEmployee && <Link className="btn-primary" to="/employee/quotations/new">+ Request pricing from Sales</Link>}
 
       </div>
 
