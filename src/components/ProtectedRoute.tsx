@@ -32,7 +32,7 @@ export default function ProtectedRoute({
   if (allowedRoles && !allowedRoles.includes(role)) {
     return (
       <Navigate
-        to={role === "admin" ? "/admin/dashboard" : "/employee/dashboard"}
+        to={role === "admin" ? "/admin/dashboard" : role === "sales" ? "/sales/quotations" : "/employee/dashboard"}
         replace
       />
     );

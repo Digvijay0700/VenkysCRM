@@ -45,6 +45,7 @@ const statuses = [
   "New",
   "Contacted",
   "Waiting for Sales Quotation",
+  "Quotation Received from Sales",
   "Quotation Sent to Customer",
   "Negotiation",
   "Follow-up",
