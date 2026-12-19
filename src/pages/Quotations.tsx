@@ -140,12 +140,36 @@ export default function Quotations() {
   const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<QuotationDetail | null>(null);
   const [selectedPricedQuote, setSelectedPricedQuote] = useState<PricedQuote | null>(null);
+  const [salesCategory, setSalesCategory] = useState<"sent" | "received">("sent");
   const [printData, setPrintData] = useState<InternalRequestPrintData | null>(null);
   const [printLoading, setPrintLoading] = useState(false);
 
   const [receivedDate, setReceivedDate] = useState("");
   const [reference, setReference] = useState("");
   const [revisionNotes, setRevisionNotes] = useState("");
+  const [salesLinkRequestId, setSalesLinkRequestId] = useState("");
+  const [salesLinkMessage, setSalesLinkMessage] = useState("");
+  const [salesLinkMessageRequestId, setSalesLinkMessageRequestId] = useState("");
+
+  async function generateSalesLink(request: Request) {
+    setSalesLinkRequestId(request.id);
+    setSalesLinkMessageRequestId(request.id);
+    setSalesLinkMessage("");
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const { error } = await getSupabase().rpc("create_sales_request_link", { p_request_id: request.id, p_token: token });
+    if (error) setSalesLinkMessage(`Could not create link: ${error.message}`);
+    else {
+      const origin = import.meta.env.VITE_SALES_PORTAL_URL?.trim() || window.location.origin;
+      const link = `${origin.replace(/\/$/, "")}/sales-quote/${token}`;
+      try {
+        await navigator.clipboard.writeText(link);
+        setSalesLinkMessage("Private Sales link copied. Share it with Sales.");
+      } catch {
+        setSalesLinkMessage(`Copy this private Sales link: ${link}`);
+      }
+    }
+    setSalesLinkRequestId("");
+  }
 
   const loadData = useCallback(async () => {
     if (!user) return;
@@ -356,6 +380,11 @@ export default function Quotations() {
     setRevisionNotes("");
     await loadData();
     setSuccess(`Sales quotation ${revisionLabel(nextRevision)} recorded as received.`);
+    setSalesCategory("received");
+    const { data: recordedRevision } = await supabase.from("quotation_updates")
+      .select("*").eq("quotation_request_id", selectedRequest.id)
+      .eq("revision_number", nextRevision).maybeSingle();
+    if (recordedRevision) setSelectedDetail({ request: selectedRequest, revision: recordedRevision as Update });
 
     setSaving(false);
   };
@@ -476,9 +505,10 @@ export default function Quotations() {
       {error && <p className="customer-error">{error}</p>}
       {success && <p className="customer-success">{success}</p>}
 
-      {selectedRequest && canManage && (
-        <form className="quotation-form" onSubmit={addQuotationUpdate}>
-          <h2>{selectedRequest.status === "Response Received"
+      {selectedRequest && canManage && createPortal(
+        <div className="record-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSelectedRequest(null); }}>
+        <form className="quotation-form quotation-receive-dialog" role="dialog" aria-modal="true" aria-labelledby="quotation-receive-title" onSubmit={addQuotationUpdate} onClick={(event) => event.stopPropagation()}>
+          <h2 id="quotation-receive-title">{selectedRequest.status === "Response Received"
             ? "Record Revised Quotation from Sales"
             : "Record Quotation Received from Sales"}</h2>
           <p className="quotation-hint quotation-wide">
@@ -505,6 +535,7 @@ export default function Quotations() {
             </button>
           </div>
         </form>
+        </div>, document.body
       )}
 
       {loading ? <p className="followup-empty">Loading quotation records...</p> : (
@@ -516,11 +547,16 @@ export default function Quotations() {
             <div><strong>{updates.filter((u) => u.sent_to_customer_date).length}</strong><span>Sent to Customers</span></div>
           </div>
 
-          <section className="quotation-records">
-            <h2>Sales Quotation Requests</h2>
-            {requests.filter((r) => r.status === "Sent to Sales" || r.status === "Response Received").length === 0 ? (
+          <div className="quotation-category-tabs" role="tablist" aria-label="Sales quotation categories">
+            <button type="button" role="tab" aria-selected={salesCategory === "sent"} className={salesCategory === "sent" ? "active" : ""} onClick={() => setSalesCategory("sent")}>Sent to Sales <span>{requests.filter((request) => request.status === "Sent to Sales").length}</span></button>
+            <button type="button" role="tab" aria-selected={salesCategory === "received"} className={salesCategory === "received" ? "active" : ""} onClick={() => setSalesCategory("received")}>Received from Sales <span>{updates.filter((update) => update.received_date).length}</span></button>
+          </div>
+
+          {salesCategory === "sent" && <section className="quotation-records">
+            <h2>Sent to Sales</h2>
+            {requests.filter((r) => r.status === "Sent to Sales").length === 0 ? (
               <p className="followup-empty">No quotation requests recorded.</p>
-            ) : requests.filter((r) => r.status === "Sent to Sales" || r.status === "Response Received").map((request) => {
+            ) : requests.filter((r) => r.status === "Sent to Sales").map((request) => {
               const enquiry = enquiryFor(request.enquiry_id);
               return (
                 <article
@@ -562,14 +598,23 @@ export default function Quotations() {
                             : "+ Record Received Quotation"}
                         </button>
                       )}
+                      {isEmployee && request.status === "Sent to Sales" && (
+                        <button className="btn-secondary" disabled={salesLinkRequestId === request.id} onClick={(event) => {
+                          event.stopPropagation();
+                          void generateSalesLink(request);
+                        }}>
+                          {salesLinkRequestId === request.id ? "Creating link…" : "Generate / copy Sales link"}
+                        </button>
+                      )}
                     </div>
                   </div>
+                  {salesLinkMessage && salesLinkMessageRequestId === request.id && <p role="status">{salesLinkMessage}</p>}
                 </article>
               );
             })}
-          </section>
+          </section>}
 
-          <section className="quotation-records">
+          {salesCategory === "received" && <section className="quotation-records">
             <h2>Quotations Received from Sales</h2>
             {updates.filter((u) => u.received_date).length === 0 ? (
               <p className="followup-empty">No quotations received from Sales yet.</p>
@@ -611,7 +656,7 @@ export default function Quotations() {
                             openPricedQuote(revision);
                           }}
                         >
-                          Review priced quotation
+                          Review & Send to Customer
                         </button>
                       ) : canManage ? (
                         <button
@@ -622,7 +667,7 @@ export default function Quotations() {
                             void forwardToCustomer(revision);
                           }}
                         >
-                          {saving ? "Saving..." : "Forward to Customer"}
+                          {saving ? "Saving..." : "Send to Customer"}
                         </button>
                       ) : (
                         <span className="quotation-status received">Received</span>
@@ -632,45 +677,7 @@ export default function Quotations() {
                 </article>
               );
             })}
-          </section>
-
-          <section className="quotation-records">
-            <h2>Quotations Sent to Customers</h2>
-            {updates.filter((u) => u.sent_to_customer_date).length === 0 ? (
-              <p className="followup-empty">No quotations sent to customers yet.</p>
-            ) : updates.filter((u) => u.sent_to_customer_date).map((revision) => {
-              const request = requests.find((r) => r.id === revision.quotation_request_id);
-              const enquiry = request ? enquiryFor(request.enquiry_id) : undefined;
-              return (
-                <article
-                  className="quotation-card record-clickable"
-                  key={revision.id}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`View sent quotation revision ${revision.revision_number}`}
-                  onClick={() => openRevisionDetails(revision)}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return;
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      openRevisionDetails(revision);
-                    }
-                  }}
-                >
-                  <div className="quotation-card-top">
-                    <div>
-                      <strong>{enquiry?.customer_name || "Enquiry"}</strong>
-                      {enquiry?.company_name && <span>{enquiry.company_name}</span>}
-                      <p>{revisionLabel(revision.revision_number)} · Ref: {revision.quotation_reference || "—"}</p>
-                      <small>Sent to Customer: {revision.sent_to_customer_date}</small>
-                      {revision.notes && <p>{revision.notes}</p>}
-                    </div>
-                    <span className="quotation-status received">Sent</span>
-                  </div>
-                </article>
-              );
-            })}
-          </section>
+          </section>}
         </>
       )}
       {selectedDetail && (
@@ -757,7 +764,7 @@ export default function Quotations() {
                   if (revision) void forwardToCustomer(revision);
                 }}
               >
-                {saving ? "Saving..." : "Forward to Customer"}
+                {saving ? "Saving..." : "Send to Customer"}
               </button>
             </div>
           )}
@@ -811,7 +818,7 @@ export default function Quotations() {
             <button type="button" className="btn-secondary" onClick={() => printPricedQuote(selectedPricedQuote)}>Print / Save as PDF</button>
             {selectedPricedQuote.status === "Draft" && (() => {
               const revision = updates.find((item) => item.quotation_id === selectedPricedQuote.id);
-              return revision ? <button type="button" className="btn-primary" disabled={saving} onClick={() => void forwardToCustomer(revision)}>{saving ? "Saving…" : "Mark as sent to customer"}</button> : null;
+              return revision ? <button type="button" className="btn-primary" disabled={saving} onClick={() => void forwardToCustomer(revision)}>{saving ? "Saving…" : "Send to Customer"}</button> : null;
             })()}
           </div>
         </RecordModal>

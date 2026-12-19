@@ -17,6 +17,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuth } from "./context/AuthContext";
 import SalesQuoteRequest from "./pages/SalesQuoteRequest";
 import SalesQuotationDesk from "./pages/SalesQuotationDesk";
+import PublicSalesQuote from "./pages/PublicSalesQuote";
 
 const ADMIN_MODULES = [
   { path: "dashboard", label: "Admin Dashboard" },
@@ -60,6 +61,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/sales-quote/:token" element={<PublicSalesQuote />} />
 
       <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
         <Route path="/admin" element={<Layout />}>
