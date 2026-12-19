@@ -40,7 +40,6 @@ export default function Reports() {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [customerCount, setCustomerCount] = useState(0);
   const [advancePayments, setAdvancePayments] = useState<AdvancePayment[]>([]);
-  const [negotiationCount, setNegotiationCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -48,18 +47,17 @@ export default function Reports() {
     setLoading(true);
     setError("");
 
-    const [e, p, f, q, c, payments, negotiations] = await Promise.all([
+    const [e, p, f, q, c, payments] = await Promise.all([
       supabase.from("enquiries").select("id, status, assigned_to, created_at"),
       supabase.from("profiles").select("id, full_name, email, is_active").eq("role", "employee"),
       supabase.from("follow_ups").select("id, employee_id, scheduled_date, is_completed"),
       supabase.from("quotation_requests").select("id, status"),
       supabase.from("customers").select("id", { count: "exact", head: true }),
       supabase.rpc("admin_list_advance_payments", { p_enquiry_id: null }),
-      supabase.from("negotiations").select("id", { count: "exact", head: true }),
     ]);
 
     const failure = e.error || p.error || f.error || q.error || c.error ||
-      payments.error || negotiations.error;
+      payments.error;
     if (failure) {
       setError(failure.message);
     } else {
@@ -69,7 +67,6 @@ export default function Reports() {
       setQuotations((q.data ?? []) as Quotation[]);
       setCustomerCount(c.count ?? 0);
       setAdvancePayments((payments.data ?? []) as AdvancePayment[]);
-      setNegotiationCount(negotiations.count ?? 0);
     }
     setLoading(false);
   }, []);
@@ -129,7 +126,6 @@ export default function Reports() {
           {metric("Won Enquiries", won, "Advance received")}
           {metric("Lost Enquiries", lost, "Closed lost")}
           {metric("Overdue Follow-ups", overdue.length, "Past due date")}
-          {metric("Negotiation Records", negotiationCount, "Recorded discussions")}
           {metric("Advance Payments", advancePayments.length, "Recorded transactions")}
         </div>
 

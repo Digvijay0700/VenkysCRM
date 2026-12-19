@@ -12,7 +12,6 @@ import Reports from "./pages/Reports";
 import AdvancePayments from "./pages/AdvancePayments";
 import Inventory from "./pages/Inventory";
 import EmployeeDashboard from "./pages/EmployeeDashboard";
-import Negotiations from "./pages/Negotiations";
 import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuth } from "./context/AuthContext";
@@ -26,7 +25,6 @@ const ADMIN_MODULES = [
   { path: "leads", label: "Enquiries" },
   { path: "follow-ups", label: "Follow-ups" },
   { path: "quotations", label: "Quotations" },
-  { path: "negotiations", label: "Negotiations" },
   { path: "payments", label: "Advance Payments" },
   { path: "reports", label: "Reports" },
   { path: "employees", label: "Employee Management" },
@@ -39,7 +37,6 @@ const EMPLOYEE_MODULES = [
   { path: "leads", label: "Enquiries" },
   { path: "follow-ups", label: "Follow-ups" },
   { path: "quotations", label: "Quotations" },
-  { path: "negotiations", label: "Negotiations" },
   { path: "payments", label: "Advance Payments" },
 ];
 
@@ -85,8 +82,6 @@ export default function App() {
                   <FollowUps />
                 ) : module.path === "quotations" ? (
                   <Quotations />
-                ) : module.path === "negotiations" ? (
-                  <Negotiations />
                 ) : module.path === "employees" ? (
                   <Employees />
                 ) : module.path === "reports" ? (
@@ -123,8 +118,6 @@ export default function App() {
                   <FollowUps />
                 ) : module.path === "quotations" ? (
                   <Quotations />
-                ) : module.path === "negotiations" ? (
-                  <Negotiations />
                 ) : module.path === "payments" ? (
                   <AdvancePayments />
                 ) : (

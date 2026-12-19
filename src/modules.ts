@@ -5,7 +5,6 @@ export const MODULES = [
   { path: "leads", label: "Leads" },
   { path: "follow-ups", label: "Follow-ups" },
   { path: "quotations", label: "Quotations" },
-  { path: "negotiations", label: "Negotiations" },
   { path: "emails", label: "Emails" },
   { path: "payments", label: "Payments" },
   { path: "reports", label: "Reports" },
