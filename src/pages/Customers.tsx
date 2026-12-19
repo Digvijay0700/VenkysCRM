@@ -72,6 +72,7 @@ export default function Customers() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
   const [relatedEnquiries, setRelatedEnquiries] = useState<RelatedEnquiry[]>([]);
   const [relatedFollowUps, setRelatedFollowUps] = useState<RelatedFollowUp[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -180,31 +181,32 @@ export default function Customers() {
     setForm(emptyForm);
   }
 
-  async function archiveCustomer(customer: Customer) {
-    if (!canDelete) return;
-
-    const restoring = showArchived;
-    const action = restoring ? "restore" : "archive";
-
-    if (!window.confirm(
-      `${restoring ? "Restore" : "Archive"} customer "${customer.customer_name}"?`
-    )) return;
-
+  async function deleteCustomer() {
+    if (!canDelete || !customerToDelete) return;
+    setSaving(true);
     setError("");
     setSuccess("");
-
-    const { error } = await supabase
-      .from("customers")
-      .update({ is_archived: !restoring })
-      .eq("id", customer.id);
-
+    const { data, error } = await getSupabase().rpc("admin_delete_customer", {
+      p_customer_id: customerToDelete.id,
+    });
     if (error) {
-      setError(`Could not ${action} customer: ${error.message}`);
+      setError(`Could not permanently delete customer: ${error.message}`);
+      setSaving(false);
       return;
     }
-
-    setSuccess(`Customer ${restoring ? "restored" : "archived"} successfully.`);
+    const deletedEnquiries = Number(data?.deleted_enquiries) || 0;
+    setSuccess(`Customer ${customerToDelete.customer_name} and ${deletedEnquiries} matching ${deletedEnquiries === 1 ? "lead" : "leads"} permanently deleted.`);
+    setCustomerToDelete(null);
+    setSelectedCustomer(null);
+    setRelatedEnquiries([]);
+    setRelatedFollowUps([]);
     await loadCustomers();
+    setSaving(false);
+  }
+
+  function requestCustomerDelete(customer: Customer) {
+    setSelectedCustomer(null);
+    setCustomerToDelete(customer);
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -363,6 +365,7 @@ export default function Customers() {
                     Edit Customer
                   </button>
                 )}
+                {canDelete && <button type="button" className="customer-delete-btn" onClick={() => requestCustomerDelete(selectedCustomer)}>Delete Permanently</button>}
               </div>
               <DetailSection
                 title="Customer information"
@@ -494,13 +497,13 @@ export default function Customers() {
                         </button>
                         {canDelete && (
                           <button
-                            className="customer-edit-btn"
+                            className="customer-delete-btn"
                             onClick={(event) => {
                               event.stopPropagation();
-                              void archiveCustomer(customer);
+                              requestCustomerDelete(customer);
                             }}
                           >
-                            {showArchived ? "Restore" : "Archive"}
+                            Delete permanently
                           </button>
                         )}
                       </td>
@@ -512,6 +515,20 @@ export default function Customers() {
           </div>
         )}
       </section>
+      {customerToDelete && canDelete && (
+        <RecordModal
+          title="Delete customer permanently?"
+          status="Cannot be undone"
+          onClose={() => { if (!saving) setCustomerToDelete(null); }}
+        >
+          <p>This permanently deletes <strong>{customerToDelete.customer_name}</strong> and removes its linked enquiries plus unlinked leads matching its phone, email, or exact name and company. Related quotations, follow-ups, payment records, assignment history, notifications, and Sales requests will also be deleted from admin and employee views.</p>
+          {error && <p className="customer-error">{error}</p>}
+          <div className="record-detail-actions">
+            <button type="button" className="btn-secondary" disabled={saving} onClick={() => setCustomerToDelete(null)}>Cancel</button>
+            <button type="button" className="customer-delete-btn" disabled={saving} onClick={() => void deleteCustomer()}>{saving ? "Deleting…" : "Delete permanently"}</button>
+          </div>
+        </RecordModal>
+      )}
     </div>
   );
 }

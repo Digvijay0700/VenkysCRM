@@ -187,6 +187,7 @@ export default function Enquiries() {
   } | null>(null);
   const [outcomeLoading, setOutcomeLoading] = useState(false);
   const [closingLead, setClosingLead] = useState<Enquiry | null>(null);
+  const [deletingEnquiry, setDeletingEnquiry] = useState<Enquiry | null>(null);
   const [closeNote, setCloseNote] = useState("");
 
   async function viewOutcome(item: Enquiry) {
@@ -521,6 +522,33 @@ export default function Enquiries() {
       setMessage(role === "admin"
         ? `Enquiry for ${closingLead.customer_name} closed and archived.`
         : `Enquiry for ${closingLead.customer_name} marked Lost.`);
+      await loadEnquiries();
+    }
+    setSaving(false);
+  }
+
+  function requestEnquiryDelete(item: Enquiry) {
+    if (role !== "admin") return;
+    setSelectedEnquiry(null);
+    setSelectedCustomer(null);
+    setEditingLead(false);
+    setDeletingEnquiry(item);
+    setError("");
+  }
+
+  async function permanentlyDeleteEnquiry() {
+    if (role !== "admin" || !deletingEnquiry) return;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    const { error } = await getSupabase().rpc("admin_delete_enquiry", {
+      p_enquiry_id: deletingEnquiry.id,
+    });
+    if (error) {
+      setError(`Could not permanently delete lead: ${error.message}`);
+    } else {
+      setMessage(`Lead for ${deletingEnquiry.customer_name} and its related records were permanently deleted.`);
+      setDeletingEnquiry(null);
       await loadEnquiries();
     }
     setSaving(false);
@@ -937,6 +965,9 @@ export default function Enquiries() {
                   {showArchived ? "Restore Enquiry" : "Archive Enquiry"}
                 </button>
               )}
+              {role === "admin" && !editingLead && (
+                <button type="button" className="customer-delete-btn" onClick={() => requestEnquiryDelete(selectedEnquiry)}>Delete lead permanently</button>
+              )}
               {role === "employee" &&
                 selectedEnquiry.assigned_to === user?.id &&
                 selectedEnquiry.status === "Won" &&
@@ -1250,6 +1281,7 @@ export default function Enquiries() {
                   <th>Date</th>
                   <th>Status</th>
                   {(role === "admin" || role === "employee") && !showArchived && <th>Close lead</th>}
+                  {role === "admin" && <th>Delete</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1289,6 +1321,7 @@ export default function Enquiries() {
                       )}
                     </td>
                     {(role === "admin" || role === "employee") && !showArchived && <td>{!item.is_archived && !["Won", "Lost"].includes(item.status) && <button type="button" className="btn-secondary" onClick={(event) => { event.stopPropagation(); setCloseNote(""); setClosingLead(item); }}>Close lead</button>}{role === "employee" && item.assigned_to !== user?.id && <small>Assigned to another employee</small>}</td>}
+                    {role === "admin" && <td><button type="button" className="customer-delete-btn" onClick={(event) => { event.stopPropagation(); requestEnquiryDelete(item); }}>Delete permanently</button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -1307,6 +1340,17 @@ export default function Enquiries() {
               {error && <p className="enquiry-error quick-enquiry-wide">{error}</p>}
               <div className="quick-enquiry-actions quick-enquiry-wide"><button type="button" className="enquiry-cancel" onClick={() => setClosingLead(null)}>Cancel</button><button type="submit" disabled={saving || !closeNote.trim()}>{saving ? "Closing…" : role === "admin" ? "Confirm close" : "Mark Lost"}</button></div>
             </form>
+          </section>
+        </div>, document.body
+      )}
+      {deletingEnquiry && role === "admin" && createPortal(
+        <div className="quick-enquiry-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setDeletingEnquiry(null); }}>
+          <section className="quick-enquiry-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-enquiry-title">
+            <button className="quick-enquiry-close" aria-label="Close dialog" disabled={saving} onClick={() => setDeletingEnquiry(null)}>×</button>
+            <h2 id="delete-enquiry-title">Delete lead permanently?</h2>
+            <p>This permanently deletes the lead for <strong>{deletingEnquiry.customer_name}</strong> and its related follow-ups, quotations, payments, Sales requests, notifications, assignment history, and activity logs. The customer record itself will remain.</p>
+            {error && <p className="enquiry-error">{error}</p>}
+            <div className="quick-enquiry-actions"><button type="button" className="enquiry-cancel" disabled={saving} onClick={() => setDeletingEnquiry(null)}>Cancel</button><button type="button" className="customer-delete-btn" disabled={saving} onClick={() => void permanentlyDeleteEnquiry()}>{saving ? "Deleting…" : "Delete lead permanently"}</button></div>
           </section>
         </div>, document.body
       )}
