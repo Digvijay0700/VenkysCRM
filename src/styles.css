@@ -1151,6 +1151,7 @@ textarea:focus {
 .followup-complete-btn { padding: 7px 12px; font-size: 12px; }
 .followup-empty { color: #94a3b8; font-size: 13px; padding: 12px 0; margin: 0; }
 .followup-form { background: #fff; border: 1px solid #dce7f2; border-radius: 10px; padding: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.followup-completion-dialog { width: min(620px, 100%); max-height: min(86vh, 760px); overflow-y: auto; box-shadow: 0 24px 80px rgba(8, 29, 55, .28); }
 .followup-form h2, .followup-form-context { grid-column: 1 / -1; }
 .followup-form label { display: flex; flex-direction: column; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }
 .followup-form input, .followup-form select, .followup-form textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 7px; padding: 10px 11px; font: inherit; color: #1e293b; background: #fff; }

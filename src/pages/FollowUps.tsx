@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
@@ -367,9 +368,10 @@ export default function FollowUps() {
         </form>
       )}
 
-      {selected && canManage && (
-        <form className="followup-form" onSubmit={completeFollowUp}>
-          <h2>Customer Follow-up Outcome</h2>
+      {selected && canManage && createPortal(
+        <div className="record-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSelected(null); }}>
+        <form className="followup-form followup-completion-dialog" role="dialog" aria-modal="true" aria-labelledby="followup-completion-title" onSubmit={completeFollowUp}>
+          <h2 id="followup-completion-title">Customer Follow-up Outcome</h2>
           <p className="followup-form-context">
             {enquiryFor(selected.enquiry_id)?.customer_name || "Enquiry"} · Scheduled {selected.scheduled_date}
           </p>
@@ -426,6 +428,7 @@ export default function FollowUps() {
             </button>
           </div>
         </form>
+        </div>, document.body
       )}
 
       {loading ? (
