@@ -494,14 +494,20 @@ export default function Enquiries() {
 
   async function confirmCloseLead(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!closingLead || !closeNote.trim() || role !== "admin") return;
+    if (!closingLead || !closeNote.trim() || (role !== "admin" && role !== "employee")) return;
 
     setSaving(true);
     setError("");
     setMessage("");
     const note = `Closed: ${closeNote.trim()}`;
+    const employeeCanClose = role === "employee" && closingLead.assigned_to === user?.id;
+    if (role === "employee" && !employeeCanClose) {
+      setError("You can close only enquiries assigned to your account.");
+      setSaving(false);
+      return;
+    }
     const { error } = await supabase.from("enquiries")
-      .update({ is_archived: true, notes: [closingLead.notes?.trim(), note].filter(Boolean).join("\n\n") })
+      .update({ ...(role === "admin" ? { is_archived: true } : { status: "Lost" }), notes: [closingLead.notes?.trim(), note].filter(Boolean).join("\n\n") })
       .eq("id", closingLead.id);
 
     if (error) {
@@ -512,7 +518,9 @@ export default function Enquiries() {
       setSelectedEnquiry(null);
       setSelectedCustomer(null);
       setEditingLead(false);
-      setMessage(`Enquiry for ${closingLead.customer_name} closed and archived.`);
+      setMessage(role === "admin"
+        ? `Enquiry for ${closingLead.customer_name} closed and archived.`
+        : `Enquiry for ${closingLead.customer_name} marked Lost.`);
       await loadEnquiries();
     }
     setSaving(false);
@@ -1237,7 +1245,7 @@ export default function Enquiries() {
                   <th>Product</th>
                   <th>Date</th>
                   <th>Status</th>
-                  {role === "admin" && !showArchived && <th>Close lead</th>}
+                  {(role === "admin" || role === "employee") && !showArchived && <th>Close lead</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1276,7 +1284,7 @@ export default function Enquiries() {
                         </button>
                       )}
                     </td>
-                    {role === "admin" && !showArchived && <td><button type="button" className="btn-secondary" onClick={(event) => { event.stopPropagation(); setCloseNote(""); setClosingLead(item); }}>Close lead</button></td>}
+                    {(role === "admin" || role === "employee") && !showArchived && <td>{(role === "admin" || item.assigned_to === user?.id) && !["Won", "Lost"].includes(item.status) && <button type="button" className="btn-secondary" onClick={(event) => { event.stopPropagation(); setCloseNote(""); setClosingLead(item); }}>Close lead</button>}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -1289,11 +1297,11 @@ export default function Enquiries() {
           <section className="quick-enquiry-dialog" role="dialog" aria-modal="true" aria-labelledby="close-lead-title">
             <button className="quick-enquiry-close" aria-label="Close dialog" onClick={() => setClosingLead(null)}>×</button>
             <h2 id="close-lead-title">Close lead</h2>
-            <p>Close the enquiry for <strong>{closingLead.customer_name}</strong>? Its history will be preserved in Archived Enquiries.</p>
+            <p>{role === "admin" ? <>Close the enquiry for <strong>{closingLead.customer_name}</strong>? Its history will be preserved in Archived Enquiries.</> : <>Mark <strong>{closingLead.customer_name}</strong> as Lost? The enquiry remains in the records with its history.</>}</p>
             <form className="quick-enquiry-form" onSubmit={confirmCloseLead}>
               <label className="quick-enquiry-wide">Closure note *<textarea required rows={3} value={closeNote} onChange={(event) => setCloseNote(event.target.value)} placeholder="Enter why this lead is being closed" /></label>
               {error && <p className="enquiry-error quick-enquiry-wide">{error}</p>}
-              <div className="quick-enquiry-actions quick-enquiry-wide"><button type="button" className="enquiry-cancel" onClick={() => setClosingLead(null)}>Cancel</button><button type="submit" disabled={saving || !closeNote.trim()}>{saving ? "Closing…" : "Confirm close"}</button></div>
+              <div className="quick-enquiry-actions quick-enquiry-wide"><button type="button" className="enquiry-cancel" onClick={() => setClosingLead(null)}>Cancel</button><button type="submit" disabled={saving || !closeNote.trim()}>{saving ? "Closing…" : role === "admin" ? "Confirm close" : "Mark Lost"}</button></div>
             </form>
           </section>
         </div>, document.body
