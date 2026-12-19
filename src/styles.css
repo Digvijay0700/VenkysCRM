@@ -379,6 +379,35 @@ textarea:focus {
   font-weight: 600;
 }
 
+.auth-setup {
+  max-width: 560px;
+  margin: 24px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--text);
+}
+
+.auth-setup h1 {
+  margin-bottom: 12px;
+}
+
+.auth-setup p {
+  color: var(--mute);
+}
+
+.auth-setup code {
+  color: var(--gold-dark);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+}
+
 .topbar button {
   background: var(--blue);
   color: white;

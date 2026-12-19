@@ -31,27 +31,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [roleLoading, setRoleLoading] = useState(false);
 
   useEffect(() => {
+    const client = supabase;
+    if (!client) {
+      setLoading(false);
+      return;
+    }
+
     let mounted = true;
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      if (!mounted) return;
-
-      setSession(newSession);
-      setUser(newSession?.user ?? null);
-      setRole(null);
-      setIsActive(null);
-      setAuthLoading(false);
-    });
-
-    supabase.auth.getSession().then(({ data, error }) => {
+    client.auth.getSession().then(({ data, error }) => {
       if (!mounted) return;
       if (error) console.error("Session error:", error.message);
 
       setSession(data.session);
       setUser(data.session?.user ?? null);
-      setAuthLoading(false);
+      setLoading(false);
+    });
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+      setUser(newSession?.user ?? null);
+      setLoading(false);
     });
 
     return () => {
@@ -114,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id]);
 
   async function signOut() {
+    if (!supabase) throw new Error("Supabase configuration is missing.");
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   }
