@@ -186,6 +186,8 @@ export default function Enquiries() {
     }[];
   } | null>(null);
   const [outcomeLoading, setOutcomeLoading] = useState(false);
+  const [closingLead, setClosingLead] = useState<Enquiry | null>(null);
+  const [closeNote, setCloseNote] = useState("");
 
   async function viewOutcome(item: Enquiry) {
     if (role !== "admin") return;
@@ -487,6 +489,32 @@ export default function Enquiries() {
       await loadEnquiries();
     }
 
+    setSaving(false);
+  }
+
+  async function confirmCloseLead(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!closingLead || !closeNote.trim() || role !== "admin") return;
+
+    setSaving(true);
+    setError("");
+    setMessage("");
+    const note = `Closed: ${closeNote.trim()}`;
+    const { error } = await supabase.from("enquiries")
+      .update({ is_archived: true, notes: [closingLead.notes?.trim(), note].filter(Boolean).join("\n\n") })
+      .eq("id", closingLead.id);
+
+    if (error) {
+      setError(`Could not close enquiry: ${error.message}`);
+    } else {
+      setClosingLead(null);
+      setCloseNote("");
+      setSelectedEnquiry(null);
+      setSelectedCustomer(null);
+      setEditingLead(false);
+      setMessage(`Enquiry for ${closingLead.customer_name} closed and archived.`);
+      await loadEnquiries();
+    }
     setSaving(false);
   }
 
@@ -1209,6 +1237,7 @@ export default function Enquiries() {
                   <th>Product</th>
                   <th>Date</th>
                   <th>Status</th>
+                  {role === "admin" && !showArchived && <th>Close lead</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1247,6 +1276,7 @@ export default function Enquiries() {
                         </button>
                       )}
                     </td>
+                    {role === "admin" && !showArchived && <td><button type="button" className="btn-secondary" onClick={(event) => { event.stopPropagation(); setCloseNote(""); setClosingLead(item); }}>Close lead</button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -1254,6 +1284,20 @@ export default function Enquiries() {
           </div>
         )}
       </section>
+      {closingLead && createPortal(
+        <div className="quick-enquiry-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setClosingLead(null); }}>
+          <section className="quick-enquiry-dialog" role="dialog" aria-modal="true" aria-labelledby="close-lead-title">
+            <button className="quick-enquiry-close" aria-label="Close dialog" onClick={() => setClosingLead(null)}>×</button>
+            <h2 id="close-lead-title">Close lead</h2>
+            <p>Close the enquiry for <strong>{closingLead.customer_name}</strong>? Its history will be preserved in Archived Enquiries.</p>
+            <form className="quick-enquiry-form" onSubmit={confirmCloseLead}>
+              <label className="quick-enquiry-wide">Closure note *<textarea required rows={3} value={closeNote} onChange={(event) => setCloseNote(event.target.value)} placeholder="Enter why this lead is being closed" /></label>
+              {error && <p className="enquiry-error quick-enquiry-wide">{error}</p>}
+              <div className="quick-enquiry-actions quick-enquiry-wide"><button type="button" className="enquiry-cancel" onClick={() => setClosingLead(null)}>Cancel</button><button type="submit" disabled={saving || !closeNote.trim()}>{saving ? "Closing…" : "Confirm close"}</button></div>
+            </form>
+          </section>
+        </div>, document.body
+      )}
     </div>
   );
 }
