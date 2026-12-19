@@ -1,24 +1,37 @@
 import { useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
-  const { user, loading } = useAuth();
+  const { user, loading, mustChangePassword, invitationStatus } = useAuth();
+  const navigate = useNavigate();
   const client = supabase;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [initialPasswordStep, setInitialPasswordStep] = useState<"temporary" | "new-password">("temporary");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [setupComplete, setSetupComplete] = useState(false);
+  const invitationMode =
+    new URLSearchParams(window.location.search).get("mode") === "first-login";
   const setupMode =
     new URLSearchParams(window.location.search).get("mode") === "set-password";
+  const initialPasswordSetup = Boolean(
+    user && !setupComplete &&
+      (mustChangePassword || invitationStatus === "pending" || invitationMode)
+  );
+  const isSettingPassword = initialPasswordSetup || (setupMode && !setupComplete);
 
   if (loading) return <div className="auth-loading">Loading...</div>;
-  if (user) return <Navigate to="/dashboard" replace />;
+  if (user && !initialPasswordSetup && !setupMode) {
+    return <Navigate to="/dashboard" replace />;
+  }
   if (!client) {
     return (
       <main className="auth-loading">
@@ -44,6 +57,7 @@ export default function Login() {
       return;
     }
     setSubmitting(true);
+    setTemporaryPassword(password);
 
     try {
       const { error } = await client.auth.signInWithPassword({
@@ -53,6 +67,7 @@ export default function Login() {
 
       if (error) throw error;
     } catch (err) {
+      setTemporaryPassword("");
       setError(
         err instanceof Error ? err.message : "Unable to sign in. Please try again."
       );
@@ -88,6 +103,96 @@ export default function Login() {
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to set password. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleInitialPasswordSetup(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (initialPasswordStep === "temporary" && !temporaryPassword) {
+      setError("Enter the temporary password from your invitation.");
+      return;
+    }
+    if (initialPasswordStep === "new-password" && newPassword.length < 8) {
+      setError("Your new password must contain at least 8 characters.");
+      return;
+    }
+    if (initialPasswordStep === "new-password" && newPassword === temporaryPassword) {
+      setError("Choose a new password different from the temporary password.");
+      return;
+    }
+    if (initialPasswordStep === "new-password" && newPassword !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (initialPasswordStep === "temporary") {
+        const { data, error: functionError } = await getSupabase().functions.invoke(
+          "manage-employees",
+          {
+            body: {
+              action: "verify-initial-password",
+              temporary_password: temporaryPassword,
+            },
+          }
+        );
+        if (functionError) {
+          const responseBody = functionError.context instanceof Response
+            ? await functionError.context.clone().json().catch(() => null)
+            : null;
+          throw new Error(
+            typeof responseBody?.error === "string"
+              ? responseBody.error
+              : functionError.message
+          );
+        }
+        if (data?.error) throw new Error(data.error);
+        setInitialPasswordStep("new-password");
+        setMessage("Temporary password accepted. Create your new password.");
+        return;
+      }
+
+      const { data, error: functionError } = await getSupabase().functions.invoke(
+        "manage-employees",
+        {
+          body: {
+            action: "set-initial-password",
+            temporary_password: temporaryPassword,
+            new_password: newPassword,
+          },
+        }
+      );
+      if (functionError) {
+        const responseBody = functionError.context instanceof Response
+          ? await functionError.context.clone().json().catch(() => null)
+          : null;
+        throw new Error(
+          typeof responseBody?.error === "string"
+            ? responseBody.error
+            : functionError.message
+        );
+      }
+      if (data?.error) throw new Error(data.error);
+
+      await client?.auth.signOut();
+      navigate("/login", { replace: true });
+      setTemporaryPassword("");
+      setPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setSetupComplete(true);
+      setInitialPasswordStep("temporary");
+      setMessage("Password updated. Sign in with your new password.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to update your password. Please try again."
       );
     } finally {
       setSubmitting(false);
@@ -130,8 +235,6 @@ export default function Login() {
     }
   }
 
-  const isSettingPassword = setupMode && !setupComplete;
-
   return (
     <main className="login-page">
       <section className="login-brand-panel">
@@ -166,7 +269,11 @@ export default function Login() {
             </h2>
             <p>
               {isSettingPassword
-                ? "Set a secure password to access the Bala Industries CRM."
+                ? initialPasswordSetup
+                  ? initialPasswordStep === "temporary"
+                    ? "Enter the temporary password from your invitation to continue."
+                    : "Choose and confirm a new password for your account."
+                  : "Set a secure password to access the Bala Industries CRM."
                 : "Sign in with your authorised company account."}
             </p>
           </div>
@@ -180,7 +287,7 @@ export default function Login() {
             </div>
           ) : (
             <form
-              onSubmit={isSettingPassword ? handleSetPassword : handleLogin}
+              onSubmit={initialPasswordSetup ? handleInitialPasswordSetup : isSettingPassword ? handleSetPassword : handleLogin}
               className="login-form"
             >
               {!isSettingPassword && (
@@ -198,45 +305,69 @@ export default function Login() {
                 </>
               )}
 
-              <div className="login-password-label">
-                <label htmlFor="login-password">
-                  {isSettingPassword ? "New password" : "Password"}
-                </label>
-                <button
-                  type="button"
-                  className="login-text-button"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
+              {(!initialPasswordSetup || initialPasswordStep === "temporary") && (
+                <>
+                  <div className="login-password-label">
+                    <label htmlFor="login-password">
+                      {initialPasswordSetup
+                        ? "Temporary password"
+                        : isSettingPassword
+                          ? "New password"
+                          : "Password"}
+                    </label>
+                    <button
+                      type="button"
+                      className="login-text-button"
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? "Hide" : "Show"}
+                    </button>
+                  </div>
 
-              <input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                placeholder={
-                  isSettingPassword ? "Create a password (8+ characters)" : "Enter your password"
-                }
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={isSettingPassword ? "new-password" : "current-password"}
-                minLength={isSettingPassword ? 8 : undefined}
-                required
-              />
+                  <input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder={initialPasswordSetup ? "Enter the temporary password" : isSettingPassword ? "Create a password (8+ characters)" : "Enter your password"}
+                    value={initialPasswordSetup ? temporaryPassword : password}
+                    onChange={(e) => initialPasswordSetup ? setTemporaryPassword(e.target.value) : setPassword(e.target.value)}
+                    autoComplete={initialPasswordSetup || !isSettingPassword ? "current-password" : "new-password"}
+                    required
+                  />
+                </>
+              )}
 
               {isSettingPassword && (
                 <>
-                  <label htmlFor="confirm-password">Confirm new password</label>
-                  <input
-                    id="confirm-password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter password again"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    autoComplete="new-password"
-                    minLength={8}
-                    required
-                  />
+                  {initialPasswordSetup && initialPasswordStep === "new-password" && (
+                    <>
+                      <label htmlFor="new-password">New password</label>
+                      <input
+                        id="new-password"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Create a password (8+ characters)"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
+                      />
+                    </>
+                  )}
+                  {(!initialPasswordSetup || initialPasswordStep === "new-password") && (
+                    <>
+                      <label htmlFor="confirm-password">Confirm new password</label>
+                      <input
+                        id="confirm-password"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter password again"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        autoComplete="new-password"
+                        minLength={8}
+                        required
+                      />
+                    </>
+                  )}
                 </>
               )}
 
@@ -264,7 +395,9 @@ export default function Login() {
                 {submitting
                   ? "Please wait..."
                   : isSettingPassword
-                    ? "Set password"
+                    ? initialPasswordSetup && initialPasswordStep === "temporary"
+                      ? "Continue"
+                      : "Set password"
                     : "Sign in to CRM"}
                 {!submitting && <span>→</span>}
               </button>

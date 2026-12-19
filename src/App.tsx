@@ -42,10 +42,15 @@ const EMPLOYEE_MODULES = [
 ];
 
 function HomeRedirect() {
-  const { user, role, loading } = useAuth();
+  const { user, role, loading, isActive, mustChangePassword, invitationStatus } = useAuth();
 
-  if (loading) return <div className="auth-loading">Loading CRM...</div>;
+  if (loading || (user && isActive === null)) {
+    return <div className="auth-loading">Loading CRM...</div>;
+  }
   if (!user) return <Navigate to="/login" replace />;
+  if (mustChangePassword || invitationStatus === "pending") {
+    return <Navigate to="/login?mode=first-login" replace />;
+  }
   if (role === "admin") return <Navigate to="/admin/dashboard" replace />;
   if (role === "employee") return <Navigate to="/employee/dashboard" replace />;
   if (role === "sales") return <Navigate to="/sales/quotations" replace />;

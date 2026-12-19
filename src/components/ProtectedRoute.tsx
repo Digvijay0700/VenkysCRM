@@ -7,7 +7,7 @@ export default function ProtectedRoute({
 }: {
   allowedRoles?: UserRole[];
 }) {
-  const { user, role, loading, isActive } = useAuth();
+  const { user, role, loading, isActive, mustChangePassword, invitationStatus } = useAuth();
 
   // Session restoration can finish just before the profile-loading effect starts.
   // Wait for that profile state so a browser refresh does not send valid users
@@ -22,6 +22,10 @@ export default function ProtectedRoute({
 
   if (isActive !== true) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (mustChangePassword || invitationStatus === "pending") {
+    return <Navigate to="/login?mode=first-login" replace />;
   }
 
   if (!role) {

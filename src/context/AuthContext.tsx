@@ -17,6 +17,8 @@ type AuthContextType = {
   role: UserRole | null;
   loading: boolean;
   isActive: boolean | null;
+  mustChangePassword: boolean;
+  invitationStatus: "pending" | "active" | null;
   signOut: () => Promise<void>;
 };
 
@@ -27,6 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
   const [isActive, setIsActive] = useState<boolean | null>(null);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [invitationStatus, setInvitationStatus] = useState<"pending" | "active" | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [roleLoading, setRoleLoading] = useState(false);
 
@@ -69,6 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user) {
         setRole(null);
         setIsActive(null);
+        setMustChangePassword(false);
+        setInvitationStatus(null);
         setRoleLoading(false);
         return;
       }
@@ -77,17 +83,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!client) {
         setRole(null);
         setIsActive(null);
+        setMustChangePassword(false);
+        setInvitationStatus(null);
         setRoleLoading(false);
         return;
       }
 
       setRoleLoading(true);
 
-      const { data, error } = await client
+      const profileResult = await client
         .from("profiles")
-        .select("role, is_active")
+        .select("role, is_active, must_change_password, invitation_status")
         .eq("id", user.id)
         .single();
+
+      let data = profileResult.data;
+      let error = profileResult.error;
+      if (error?.message.includes("invitation_status")) {
+        const profileWithPasswordFlag = await client
+          .from("profiles")
+          .select("role, is_active, must_change_password")
+          .eq("id", user.id)
+          .single();
+
+        data = profileWithPasswordFlag.data;
+        error = profileWithPasswordFlag.error;
+      }
+      if (error?.message.includes("must_change_password")) {
+        // Keep existing accounts usable while the onboarding migration is
+        // waiting to be applied to the connected Supabase project.
+        const legacyProfileResult = await client
+          .from("profiles")
+          .select("role, is_active")
+          .eq("id", user.id)
+          .single();
+
+        data = legacyProfileResult.data;
+        error = legacyProfileResult.error;
+      }
 
       if (!active) return;
 
@@ -95,13 +128,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error("Unable to load CRM profile:", error.message);
         setRole(null);
         setIsActive(false);
+        setMustChangePassword(false);
+        setInvitationStatus(null);
       } else {
-        setRole(
+        const roleValue =
           data.role === "admin" || data.role === "employee" || data.role === "sales"
             ? data.role
-            : null
+            : null;
+        const mustChange = data.must_change_password === true;
+        let nextInvitationStatus: "pending" | "active" =
+          data.invitation_status === "pending" || mustChange ? "pending" : "active";
+
+        if (
+          nextInvitationStatus === "pending" &&
+          !mustChange &&
+          data.is_active === true
+        ) {
+          const { data: activation, error: activationError } =
+            await client.functions.invoke("manage-employees", {
+              body: { action: "complete-invitation" },
+            });
+
+          if (activationError || activation?.error) {
+            console.error(
+              "Unable to complete employee invitation:",
+              activation?.error ?? activationError?.message
+            );
+            await client.auth.signOut();
+            if (!active) return;
+            setUser(null);
+            setSession(null);
+            setRole(null);
+            setIsActive(false);
+            setMustChangePassword(false);
+            setInvitationStatus("pending");
+            setRoleLoading(false);
+            return;
+          }
+          nextInvitationStatus = "active";
+        }
+
+        setRole(
+          roleValue
         );
         setIsActive(data.is_active === true);
+        setMustChangePassword(mustChange);
+        setInvitationStatus(nextInvitationStatus);
 
         if (data.is_active !== true) {
           await client.auth.signOut();
@@ -110,6 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSession(null);
           setRole(null);
           setIsActive(false);
+          setInvitationStatus(null);
         }
       }
 
@@ -137,6 +210,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role,
         loading: authLoading || roleLoading,
         isActive,
+        mustChangePassword,
+        invitationStatus,
         signOut,
       }}
     >

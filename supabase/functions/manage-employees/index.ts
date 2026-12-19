@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
+const INITIAL_EMPLOYEE_PASSWORD = "balaindustries@123";
+
 const allowedOrigins = new Set([
   "http://localhost:5173",
   "http://localhost:5174",
@@ -82,6 +84,135 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    const body = await req.json();
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ error: "Invalid request body." }, 400, origin);
+    }
+
+    const { action } = body;
+
+    if (action === "verify-initial-password" || action === "set-initial-password") {
+      const verifyingOnly = action === "verify-initial-password";
+      const temporaryPassword =
+        typeof body.temporary_password === "string" ? body.temporary_password : "";
+      const newPassword =
+        typeof body.new_password === "string" ? body.new_password : "";
+
+      if (!verifyingOnly && (newPassword.length < 8 || newPassword === temporaryPassword)) {
+        return jsonResponse({ error: "Choose a new password of at least 8 characters that differs from the temporary password." }, 400, origin);
+      }
+
+      if (!user.email || !temporaryPassword) {
+        return jsonResponse({ error: "Enter your temporary password." }, 400, origin);
+      }
+
+      const { data: employeeProfile, error: employeeProfileError } = await supabase
+        .from("profiles")
+        .select("role, is_active, must_change_password, invitation_status")
+        .eq("id", user.id)
+        .single();
+
+      if (
+        employeeProfileError ||
+        !employeeProfile ||
+        !["employee", "sales"].includes(employeeProfile.role) ||
+        employeeProfile.is_active !== true ||
+        employeeProfile.invitation_status !== "pending" ||
+        employeeProfile.must_change_password !== true
+      ) {
+        return jsonResponse({ error: "This account does not need initial password setup." }, 403, origin);
+      }
+
+      const { error: temporaryPasswordError } = await authClient.auth.signInWithPassword({
+        email: user.email,
+        password: temporaryPassword,
+      });
+
+      if (verifyingOnly) {
+        if (temporaryPasswordError) {
+          return jsonResponse({ error: "The temporary password is incorrect." }, 401, origin);
+        }
+        return jsonResponse({ success: true, message: "Temporary password accepted." }, 200, origin);
+      }
+
+      let passwordAlreadyChanged = false;
+      if (temporaryPasswordError) {
+        const { error: newPasswordError } = await authClient.auth.signInWithPassword({
+          email: user.email,
+          password: newPassword,
+        });
+        if (newPasswordError) {
+          return jsonResponse({ error: "The temporary password is incorrect." }, 401, origin);
+        }
+        passwordAlreadyChanged = true;
+      }
+
+      if (!passwordAlreadyChanged) {
+        const { error: updatePasswordError } = await supabase.auth.admin.updateUserById(
+          user.id,
+          { password: newPassword },
+        );
+        if (updatePasswordError) {
+          console.error("Initial employee password update failed:", updatePasswordError.message);
+          return jsonResponse({ error: "Could not update your password. Please try again." }, 500, origin);
+        }
+      }
+
+      const { error: profileUpdateError } = await supabase
+        .from("profiles")
+        .update({ must_change_password: false })
+        .eq("id", user.id)
+        .eq("must_change_password", true);
+
+      if (profileUpdateError) {
+        console.error("Initial password setup flag update failed:", profileUpdateError.message);
+        return jsonResponse({ error: "Password changed, but setup is not marked complete yet. Submit your new password again to finish." }, 500, origin);
+      }
+
+      return jsonResponse({ success: true, message: "Password updated successfully." }, 200, origin);
+    }
+
+    if (action === "complete-invitation") {
+      const { data: employeeProfile, error: employeeProfileError } = await supabase
+        .from("profiles")
+        .select("role, is_active, must_change_password, invitation_status")
+        .eq("id", user.id)
+        .single();
+
+      if (
+        employeeProfileError ||
+        !employeeProfile ||
+        !["employee", "sales"].includes(employeeProfile.role) ||
+        employeeProfile.is_active !== true ||
+        employeeProfile.must_change_password !== false ||
+        employeeProfile.invitation_status !== "pending"
+      ) {
+        return jsonResponse({ error: "This invitation is not ready to be activated." }, 403, origin);
+      }
+
+      const { error: activationError } = await supabase
+        .from("profiles")
+        .update({ invitation_status: "active" })
+        .eq("id", user.id)
+        .eq("invitation_status", "pending")
+        .eq("must_change_password", false);
+
+      if (activationError) {
+        console.error("Employee invitation activation failed:", activationError.message);
+        return jsonResponse({ error: "Could not activate this invitation. Please try signing in again." }, 500, origin);
+      }
+
+      await supabase.from("activity_logs").insert({
+        user_id: user.id,
+        record_type: "employee",
+        record_id: user.id,
+        action: "employee_invitation_activated",
+      });
+
+      return jsonResponse({ success: true, message: "Invitation activated." }, 200, origin);
+    }
+
     const { data: adminProfile, error: adminError } = await supabase
       .from("profiles")
       .select("role, is_active")
@@ -95,14 +226,6 @@ Deno.serve(async (req: Request) => {
     ) {
       return jsonResponse({ error: "Active Admin access required." }, 403, origin);
     }
-
-    const body = await req.json();
-
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return jsonResponse({ error: "Invalid request body." }, 400, origin);
-    }
-
-    const { action } = body;
 
     // PERMANENTLY DELETE A TEAM ACCOUNT
     if (action === "delete") {
@@ -200,17 +323,51 @@ Deno.serve(async (req: Request) => {
       const { data: invitation, error: inviteError } =
         await supabase.auth.admin.inviteUserByEmail(email, {
           data: { full_name: fullName, role: accountRole },
-          redirectTo: `${origin}/login`,
+          redirectTo: `${origin}/login?mode=first-login`,
         });
 
       if (inviteError || !invitation.user) {
-        console.error("Employee invitation failed:", inviteError?.message);
+        const inviteFailure = inviteError?.message?.trim();
+        const inviteCode = inviteError?.code;
+        const inviteStatus = inviteError?.status;
+        console.error("Employee invitation failed:", {
+          message: inviteFailure || "No user returned from invitation.",
+          code: inviteCode,
+          status: inviteStatus,
+        });
+
+        const duplicateEmail = /already (registered|exists)|user already/i.test(
+          inviteFailure ?? "",
+        );
+        const rateLimited =
+          inviteStatus === 429 || /rate.?limit|too many requests|over_email_send_rate_limit/i.test(
+            `${inviteFailure ?? ""} ${inviteCode ?? ""}`,
+          );
+
+        const message = duplicateEmail
+          ? "This email already has a Supabase login. Remove or recover that login before inviting it again."
+          : rateLimited
+            ? `Supabase is limiting invitation emails. Try again later. ${inviteFailure ?? ""}`.trim()
+            : `Supabase could not send the invitation: ${inviteFailure || "no user was returned"}.`;
+
         return jsonResponse({
-          error: "Invitation failed. Check whether this email already has an account.",
-        }, 409, origin);
+          error: message,
+          code: inviteCode,
+        }, rateLimited ? 429 : duplicateEmail ? 409 : 502, origin);
       }
 
       const employeeId = invitation.user.id;
+
+      const { error: initialPasswordError } = await supabase.auth.admin
+        .updateUserById(employeeId, { password: INITIAL_EMPLOYEE_PASSWORD });
+
+      if (initialPasswordError) {
+        console.error("Initial employee password setup failed:", initialPasswordError.message);
+        await supabase.auth.admin.deleteUser(employeeId);
+        return jsonResponse({
+          error: "Employee temporary password setup failed. Invitation was rolled back.",
+        }, 500, origin);
+      }
 
       const { error: profileError } = await supabase
         .from("profiles")
@@ -219,6 +376,8 @@ Deno.serve(async (req: Request) => {
           email,
           role: accountRole,
           is_active: true,
+          must_change_password: true,
+          invitation_status: "pending",
         })
         .eq("id", employeeId);
 
@@ -241,7 +400,7 @@ Deno.serve(async (req: Request) => {
 
       return jsonResponse({
         success: true,
-        message: `${accountRole === "sales" ? "Sales" : "Marketing"} invitation sent successfully.`,
+        message: `${accountRole === "sales" ? "Sales" : "Marketing"} invitation sent. The email includes the temporary password. The employee must set a new password before accessing the CRM.`,
       }, 200, origin);
     }
 

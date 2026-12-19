@@ -7,6 +7,7 @@ type Employee = {
   full_name: string | null;
   role: string;
   is_active: boolean;
+  invitation_status: "pending" | "active";
   created_at: string;
 };
 
@@ -21,15 +22,50 @@ export default function Employees() {
   const [error, setError] = useState("");
   const [employeeToDelete, setEmployeeToDelete] = useState<Employee | null>(null);
 
-  const loadEmployees = useCallback(async () => {
-    setLoading(true);
+  const loadEmployees = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await getSupabase()
+    const client = getSupabase();
+    const initialResult = await client
       .from("profiles")
-      .select("id, email, full_name, role, is_active, created_at")
+      .select("id, email, full_name, role, is_active, invitation_status, created_at")
       .in("role", ["employee", "sales"])
       .order("created_at", { ascending: false });
+    let data = initialResult.data as Employee[] | null;
+    let fetchError = initialResult.error;
+
+    if (fetchError?.message.includes("invitation_status")) {
+      const profileWithPasswordFlag = await client
+        .from("profiles")
+        .select("id, email, full_name, role, is_active, must_change_password, created_at")
+        .in("role", ["employee", "sales"])
+        .order("created_at", { ascending: false });
+
+      data = profileWithPasswordFlag.data?.map((employee) => ({
+        ...employee,
+        invitation_status: employee.must_change_password
+          ? "pending" as const
+          : "active" as const,
+      })) ?? null;
+      data = data as Employee[] | null;
+      fetchError = profileWithPasswordFlag.error;
+
+      if (fetchError?.message.includes("must_change_password")) {
+        const legacyResult = await client
+          .from("profiles")
+          .select("id, email, full_name, role, is_active, created_at")
+          .in("role", ["employee", "sales"])
+          .order("created_at", { ascending: false });
+
+        data = legacyResult.data?.map((employee) => ({
+          ...employee,
+          invitation_status: "active" as const,
+        })) ?? null;
+        data = data as Employee[] | null;
+        fetchError = legacyResult.error;
+      }
+    }
 
     if (fetchError) {
       setError(fetchError.message);
@@ -37,11 +73,19 @@ export default function Employees() {
       setEmployees(data ?? []);
     }
 
-    setLoading(false);
+    if (showLoading) setLoading(false);
   }, []);
 
   useEffect(() => {
     void loadEmployees();
+  }, [loadEmployees]);
+
+  useEffect(() => {
+    const refreshTimer = window.setInterval(() => {
+      void loadEmployees(false);
+    }, 15000);
+
+    return () => window.clearInterval(refreshTimer);
   }, [loadEmployees]);
 
   async function performAction(payload: Record<string, string>): Promise<boolean> {
@@ -108,7 +152,13 @@ export default function Employees() {
     if (deleted) setEmployeeToDelete(null);
   }
 
-  const activeCount = employees.filter((e) => e.is_active).length;
+  const activeCount = employees.filter(
+    (employee) => employee.is_active && employee.invitation_status === "active"
+  ).length;
+  const pendingCount = employees.filter(
+    (employee) => employee.is_active && employee.invitation_status === "pending"
+  ).length;
+  const inactiveCount = employees.filter((employee) => !employee.is_active).length;
 
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto" }}>
@@ -139,8 +189,12 @@ export default function Employees() {
           <strong>{activeCount}</strong>
         </div>
         <div style={statStyle}>
+          <span>Invitations in Progress</span>
+          <strong>{pendingCount}</strong>
+        </div>
+        <div style={statStyle}>
           <span>Inactive Team Members</span>
-          <strong>{employees.length - activeCount}</strong>
+          <strong>{inactiveCount}</strong>
         </div>
       </div>
 
@@ -192,7 +246,7 @@ export default function Employees() {
           </button>
         </form>
         <p style={{ color: "#64748b", fontSize: 12, marginBottom: 0 }}>
-          The team member will receive an invitation email with access to their department workspace.
+          The invitation email includes the common temporary password. The team member must enter it and create a new password before they can access the CRM.
         </p>
       </section>
 
@@ -252,11 +306,19 @@ export default function Employees() {
                     <td style={tdStyle}>
                       <span
                         style={{
-                          color: employee.is_active ? "#15803d" : "#dc2626",
+                          color: !employee.is_active
+                            ? "#dc2626"
+                            : employee.invitation_status === "pending"
+                              ? "#b45309"
+                              : "#15803d",
                           fontWeight: 600,
                         }}
                       >
-                        {employee.is_active ? "Active" : "Inactive"}
+                        {!employee.is_active
+                          ? "Inactive"
+                          : employee.invitation_status === "pending"
+                            ? "In progress"
+                            : "Active"}
                       </span>
                     </td>
                     <td style={tdStyle}>
