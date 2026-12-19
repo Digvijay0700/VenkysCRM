@@ -552,11 +552,15 @@ export default function Enquiries() {
     setLoading(true);
     setError("");
 
-    const { data, error } = await supabase
+    let enquiryQuery = supabase
       .from("enquiries")
       .select("*")
       .eq("is_archived", role === "admin" ? showArchived : false)
       .order("created_at", { ascending: false });
+    if (role === "employee" && user?.id) {
+      enquiryQuery = enquiryQuery.eq("assigned_to", user.id);
+    }
+    const { data, error } = await enquiryQuery;
 
     if (error) {
       setError(error.message);
