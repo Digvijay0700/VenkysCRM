@@ -8,6 +8,7 @@ const ADMIN_MODULES = [
   { path: "/admin/leads", label: "Leads" },
   { path: "/admin/follow-ups", label: "Follow-ups" },
   { path: "/admin/quotations", label: "Quotations" },
+  { path: "/sales/quotations", label: "Sales Quotation Desk" },
   { path: "/admin/negotiations", label: "Negotiations" },
   { path: "/admin/payments", label: "Advance Payments" },
   { path: "/admin/reports", label: "Reports" },
@@ -25,11 +26,15 @@ const EMPLOYEE_MODULES = [
   { path: "/employee/customers", label: "Customers" },
 ];
 
+const SALES_MODULES = [
+  { path: "/sales/quotations", label: "Quotation Pricing Desk" },
+];
+
 export default function Layout() {
   const { user, role, signOut } = useAuth();
   const navigate = useNavigate();
 
-  const modules = role === "admin" ? ADMIN_MODULES : EMPLOYEE_MODULES;
+  const modules = role === "admin" ? ADMIN_MODULES : role === "sales" ? SALES_MODULES : EMPLOYEE_MODULES;
 
   async function handleLogout() {
     try {
@@ -45,7 +50,7 @@ export default function Layout() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">BALA INDUSTRIES</div>
-        <div className="mute">{role === "admin" ? "Admin Panel" : "Employee Portal"}</div>
+        <div className="mute">{role === "admin" ? "Admin Panel" : role === "sales" ? "Sales Portal" : "Employee Portal"}</div>
         <nav>
           {modules.map((m) => (
             <NavLink

@@ -17,6 +17,7 @@ import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuth } from "./context/AuthContext";
 import SalesQuoteRequest from "./pages/SalesQuoteRequest";
+import SalesQuotationDesk from "./pages/SalesQuotationDesk";
 
 const ADMIN_MODULES = [
   { path: "dashboard", label: "Admin Dashboard" },
@@ -49,6 +50,7 @@ function HomeRedirect() {
   if (!user) return <Navigate to="/login" replace />;
   if (role === "admin") return <Navigate to="/admin/dashboard" replace />;
   if (role === "employee") return <Navigate to="/employee/dashboard" replace />;
+  if (role === "sales") return <Navigate to="/sales/quotations" replace />;
 
   return (
     <div className="auth-loading">
@@ -131,6 +133,13 @@ export default function App() {
               }
             />
           ))}
+        </Route>
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={["admin", "sales"]} />}>
+        <Route path="/sales" element={<Layout />}>
+          <Route index element={<Navigate to="quotations" replace />} />
+          <Route path="quotations" element={<SalesQuotationDesk />} />
         </Route>
       </Route>
 

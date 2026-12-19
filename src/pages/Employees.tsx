@@ -16,6 +16,7 @@ export default function Employees() {
   const [saving, setSaving] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [accountRole, setAccountRole] = useState<"employee" | "sales">("employee");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -26,7 +27,7 @@ export default function Employees() {
     const { data, error: fetchError } = await getSupabase()
       .from("profiles")
       .select("id, email, full_name, role, is_active, created_at")
-      .eq("role", "employee")
+      .in("role", ["employee", "sales"])
       .order("created_at", { ascending: false });
 
     if (fetchError) {
@@ -73,10 +74,12 @@ export default function Employees() {
       action: "invite",
       full_name: fullName.trim(),
       email: email.trim().toLowerCase(),
+      role: accountRole,
     });
 
     setFullName("");
     setEmail("");
+    setAccountRole("employee");
   }
 
   async function toggleEmployee(employee: Employee) {
@@ -107,7 +110,7 @@ export default function Employees() {
         </p>
         <h1 style={{ margin: "8px 0" }}>Employee Management</h1>
         <p style={{ color: "#64748b" }}>
-          Invite and manage Marketing CRM employee accounts.
+          Invite Marketing and Sales accounts and manage their CRM access.
         </p>
       </div>
 
@@ -120,21 +123,21 @@ export default function Employees() {
         }}
       >
         <div style={statStyle}>
-          <span>Total Employees</span>
+          <span>Total Team Accounts</span>
           <strong>{employees.length}</strong>
         </div>
         <div style={statStyle}>
-          <span>Active Employees</span>
+          <span>Active Team Members</span>
           <strong>{activeCount}</strong>
         </div>
         <div style={statStyle}>
-          <span>Inactive Employees</span>
+          <span>Inactive Team Members</span>
           <strong>{employees.length - activeCount}</strong>
         </div>
       </div>
 
       <section style={panelStyle}>
-        <h2 style={headingStyle}>Invite New Employee</h2>
+        <h2 style={headingStyle}>Invite a Team Member</h2>
         <form
           onSubmit={handleInvite}
           style={{
@@ -145,7 +148,7 @@ export default function Employees() {
           }}
         >
           <label style={fieldStyle}>
-            Employee Name
+            Full Name
             <input
               required
               maxLength={100}
@@ -168,12 +171,20 @@ export default function Employees() {
             />
           </label>
 
+          <label style={fieldStyle}>
+            Department access
+            <select value={accountRole} onChange={(event) => setAccountRole(event.target.value as "employee" | "sales")} style={inputStyle}>
+              <option value="employee">Marketing</option>
+              <option value="sales">Sales</option>
+            </select>
+          </label>
+
           <button type="submit" disabled={saving} style={buttonStyle}>
             {saving ? "Please wait..." : "Send Invitation"}
           </button>
         </form>
         <p style={{ color: "#64748b", fontSize: 12, marginBottom: 0 }}>
-          The employee will receive an invitation email to access the CRM.
+          The team member will receive an invitation email with access to their department workspace.
         </p>
       </section>
 
@@ -193,7 +204,7 @@ export default function Employees() {
             gap: 12,
           }}
         >
-          <h2 style={headingStyle}>Employee Accounts</h2>
+          <h2 style={headingStyle}>Team Accounts</h2>
           <button
             type="button"
             onClick={() => void loadEmployees()}
@@ -213,7 +224,7 @@ export default function Employees() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
-                  {["Employee", "Email", "Status", "Joined", "Action"].map(
+                  {["Team member", "Email", "Department", "Status", "Joined", "Action"].map(
                     (heading) => (
                       <th key={heading} style={thStyle}>
                         {heading}
@@ -229,6 +240,7 @@ export default function Employees() {
                       <strong>{employee.full_name || "Unnamed"}</strong>
                     </td>
                     <td style={tdStyle}>{employee.email}</td>
+                    <td style={tdStyle}>{employee.role === "sales" ? "Sales" : "Marketing"}</td>
                     <td style={tdStyle}>
                       <span
                         style={{
