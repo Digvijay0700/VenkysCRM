@@ -1284,7 +1284,7 @@ export default function Enquiries() {
                         </button>
                       )}
                     </td>
-                    {(role === "admin" || role === "employee") && !showArchived && <td>{(role === "admin" || item.assigned_to === user?.id) && !["Won", "Lost"].includes(item.status) && <button type="button" className="btn-secondary" onClick={(event) => { event.stopPropagation(); setCloseNote(""); setClosingLead(item); }}>Close lead</button>}</td>}
+                    {(role === "admin" || role === "employee") && !showArchived && <td>{!item.is_archived && !["Won", "Lost"].includes(item.status) && <button type="button" className="btn-secondary" onClick={(event) => { event.stopPropagation(); setCloseNote(""); setClosingLead(item); }}>Close lead</button>}{role === "employee" && item.assigned_to !== user?.id && <small>Assigned to another employee</small>}</td>}
                   </tr>
                 ))}
               </tbody>
