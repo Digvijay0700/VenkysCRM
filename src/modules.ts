@@ -8,7 +8,6 @@ export const MODULES = [
   { path: "negotiations", label: "Negotiations" },
   { path: "emails", label: "Emails" },
   { path: "payments", label: "Payments" },
-  { path: "orders", label: "Hold & Handover" },
   { path: "reports", label: "Reports" },
   { path: "admin", label: "Employees (Admin)" },
 ] as const;

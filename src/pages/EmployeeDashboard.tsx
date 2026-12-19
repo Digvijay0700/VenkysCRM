@@ -2,14 +2,25 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
+import RecordModal, { DetailSection } from "../components/RecordModal";
 
 type Enquiry = {
   id: string;
+  customer_id: string | null;
+  assigned_to: string;
   customer_name: string;
   company_name: string | null;
+  phone: string;
+  email: string | null;
+  source: string;
   product: string | null;
+  quantity: string | null;
+  location: string | null;
   status: string;
+  follow_up_date: string | null;
+  notes: string | null;
   created_at: string;
+  updated_at: string;
 };
 
 type FollowUp = {
@@ -19,6 +30,16 @@ type FollowUp = {
   is_completed: boolean;
 };
 
+type Customer = {
+  customer_name: string;
+  company_name: string | null;
+  phone: string | null;
+  email: string | null;
+  location: string | null;
+  address: string | null;
+  notes: string | null;
+};
+
 export default function EmployeeDashboard() {
   const { user } = useAuth();
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
@@ -26,6 +47,10 @@ export default function EmployeeDashboard() {
   const [wonThisMonth, setWonThisMonth] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedEnquiry, setSelectedEnquiry] = useState<Enquiry | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
 
   useEffect(() => {
     if (!user) return;
@@ -39,7 +64,7 @@ export default function EmployeeDashboard() {
 
       const { data: enquiryData, error: enquiryError } = await supabase
         .from("enquiries")
-        .select("id, customer_name, company_name, product, status, created_at")
+        .select("id, customer_id, assigned_to, customer_name, company_name, phone, email, source, product, quantity, location, status, follow_up_date, notes, created_at, updated_at")
         .eq("assigned_to", user!.id)
         .order("created_at", { ascending: false });
 
@@ -117,12 +142,32 @@ export default function EmployeeDashboard() {
     (item) => item.status === "Waiting for Sales Quotation"
   ).length;
 
+  async function openEnquiry(enquiry: Enquiry) {
+    setSelectedEnquiry(enquiry);
+    setSelectedCustomer(null);
+    setDetailError("");
+    setDetailLoading(true);
+
+    if (enquiry.customer_id) {
+      const { data, error: customerError } = await supabase
+        .from("customers")
+        .select("customer_name, company_name, phone, email, location, address, notes")
+        .eq("id", enquiry.customer_id)
+        .maybeSingle();
+
+      if (customerError) setDetailError(customerError.message);
+      else if (data) setSelectedCustomer(data);
+    }
+
+    setDetailLoading(false);
+  }
+
   const stats = [
-    { label: "My Active Enquiries", value: activeEnquiries, color: "#2563eb" },
-    { label: "Today's Follow-ups", value: todayFollowUps, color: "#0891b2" },
-    { label: "Overdue Follow-ups", value: overdueFollowUps, color: "#dc2626" },
-    { label: "Waiting for Sales", value: waitingForSales, color: "#7c3aed" },
-    { label: "Won This Month", value: wonThisMonth, color: "#059669" },
+    { label: "My Active Enquiries", value: activeEnquiries, color: "#2563eb", path: "/employee/leads" },
+    { label: "Today's Follow-ups", value: todayFollowUps, color: "#0891b2", path: "/employee/follow-ups?filter=today" },
+    { label: "Overdue Follow-ups", value: overdueFollowUps, color: "#dc2626", path: "/employee/follow-ups?filter=overdue" },
+    { label: "Waiting for Sales", value: waitingForSales, color: "#7c3aed", path: "/employee/quotations" },
+    { label: "Won This Month", value: wonThisMonth, color: "#059669", path: "/employee/payments" },
   ];
 
   return (
@@ -146,11 +191,16 @@ export default function EmployeeDashboard() {
         <>
           <div className="employee-stats-grid">
             {stats.map((stat) => (
-              <div className="employee-stat-card" key={stat.label}>
+              <Link
+                className="employee-stat-card"
+                key={stat.label}
+                to={stat.path}
+                aria-label={`Open ${stat.label}: ${stat.value}`}
+              >
                 <div className="employee-stat-indicator" style={{ background: stat.color }} />
                 <p>{stat.label}</p>
                 <strong>{stat.value}</strong>
-              </div>
+              </Link>
             ))}
           </div>
 
@@ -178,7 +228,21 @@ export default function EmployeeDashboard() {
                   </thead>
                   <tbody>
                     {enquiries.slice(0, 5).map((item) => (
-                      <tr key={item.id}>
+                      <tr
+                        key={item.id}
+                        className="record-clickable"
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`View enquiry details for ${item.customer_name}`}
+                        onClick={() => void openEnquiry(item)}
+                        onKeyDown={(event) => {
+                          if (event.target !== event.currentTarget) return;
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            void openEnquiry(item);
+                          }
+                        }}
+                      >
                         <td>
                           <strong>{item.customer_name}</strong>
                           <small>{item.company_name || "—"}</small>
@@ -199,9 +263,49 @@ export default function EmployeeDashboard() {
             <Link to="/employee/customers">Customers</Link>
             <Link to="/employee/follow-ups">Follow-ups</Link>
             <Link to="/employee/quotations">Quotation Coordination</Link>
-            <Link to="/employee/negotiations">Negotiations</Link>
+            <Link to="/employee/payments">Advance Payments</Link>
           </div>
         </>
+      )}
+      {selectedEnquiry && (
+        <RecordModal
+          title={selectedEnquiry.customer_name}
+          status={selectedEnquiry.status}
+          onClose={() => setSelectedEnquiry(null)}
+        >
+          {detailError && <p className="customer-error">{detailError}</p>}
+          {detailLoading ? (
+            <p className="record-detail-empty">Loading enquiry details...</p>
+          ) : (
+            <>
+              <DetailSection
+                title="Customer information"
+                fields={[
+                  { label: "Customer", value: selectedCustomer?.customer_name ?? selectedEnquiry.customer_name },
+                  { label: "Company", value: selectedCustomer?.company_name ?? selectedEnquiry.company_name },
+                  { label: "Phone", value: selectedCustomer?.phone ?? selectedEnquiry.phone },
+                  { label: "Email", value: selectedCustomer?.email ?? selectedEnquiry.email },
+                  { label: "Location", value: selectedCustomer?.location ?? selectedEnquiry.location },
+                  { label: "Address", value: selectedCustomer?.address },
+                ]}
+              />
+              <DetailSection
+                title="Enquiry information"
+                fields={[
+                  { label: "Product", value: selectedEnquiry.product },
+                  { label: "Quantity", value: selectedEnquiry.quantity },
+                  { label: "Source", value: selectedEnquiry.source },
+                  { label: "Assigned employee", value: selectedEnquiry.assigned_to === user?.id ? "You" : null },
+                  { label: "Follow-up date", value: selectedEnquiry.follow_up_date },
+                  { label: "Created", value: new Date(selectedEnquiry.created_at).toLocaleString("en-IN") },
+                  { label: "Last updated", value: selectedEnquiry.updated_at ? new Date(selectedEnquiry.updated_at).toLocaleString("en-IN") : null },
+                  { label: "Customer notes", value: selectedCustomer?.notes },
+                  { label: "Enquiry notes", value: selectedEnquiry.notes },
+                ]}
+              />
+            </>
+          )}
+        </RecordModal>
       )}
     </div>
   );

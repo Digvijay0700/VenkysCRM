@@ -3,25 +3,26 @@ import { useAuth } from "../context/AuthContext";
 
 const ADMIN_MODULES = [
   { path: "/admin/dashboard", label: "Dashboard" },
+  { path: "/admin/inventory", label: "Inventory" },
   { path: "/admin/customers", label: "Customers" },
   { path: "/admin/leads", label: "Leads" },
   { path: "/admin/follow-ups", label: "Follow-ups" },
   { path: "/admin/quotations", label: "Quotations" },
   { path: "/admin/negotiations", label: "Negotiations" },
-  { path: "/admin/emails", label: "Emails" },
-  { path: "/admin/payments", label: "Payments" },
-  { path: "/admin/orders", label: "Hold & Handover" },
+  { path: "/admin/payments", label: "Advance Payments" },
   { path: "/admin/reports", label: "Reports" },
   { path: "/admin/employees", label: "Employees" },
 ];
 
 const EMPLOYEE_MODULES = [
   { path: "/employee/dashboard", label: "Dashboard" },
-  { path: "/employee/customers", label: "Customers" },
   { path: "/employee/leads", label: "Leads" },
-  { path: "/employee/follow-ups", label: "Follow-ups" },
   { path: "/employee/quotations", label: "Quotations" },
+  { path: "/employee/follow-ups", label: "Follow-ups" },
   { path: "/employee/negotiations", label: "Negotiations" },
+  { path: "/employee/payments", label: "Advance Payments" },
+  { path: "/employee/inventory", label: "Inventory" },
+  { path: "/employee/customers", label: "Customers" },
 ];
 
 export default function Layout() {

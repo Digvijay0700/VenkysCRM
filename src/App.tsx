@@ -6,35 +6,39 @@ import AdminDashboard from "./pages/AdminDashboard";
 import Enquiries from "./pages/Enquiries";
 import FollowUps from "./pages/FollowUps";
 import Quotations from "./pages/Quotations";
-import Negotiations from "./pages/Negotiations";
 import Customers from "./pages/Customers";
 import Employees from "./pages/Employees";
+import Reports from "./pages/Reports";
+import AdvancePayments from "./pages/AdvancePayments";
+import Inventory from "./pages/Inventory";
 import EmployeeDashboard from "./pages/EmployeeDashboard";
+import Negotiations from "./pages/Negotiations";
 import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { useAuth } from "./context/AuthContext";
 
 const ADMIN_MODULES = [
   { path: "dashboard", label: "Admin Dashboard" },
+  { path: "inventory", label: "Inventory" },
   { path: "customers", label: "Customers" },
   { path: "leads", label: "Enquiries" },
   { path: "follow-ups", label: "Follow-ups" },
   { path: "quotations", label: "Quotations" },
   { path: "negotiations", label: "Negotiations" },
-  { path: "emails", label: "Emails" },
-  { path: "payments", label: "Payments" },
-  { path: "orders", label: "Hold & Handover" },
+  { path: "payments", label: "Advance Payments" },
   { path: "reports", label: "Reports" },
   { path: "employees", label: "Employee Management" },
 ];
 
 const EMPLOYEE_MODULES = [
   { path: "dashboard", label: "Employee Dashboard" },
+  { path: "inventory", label: "Inventory" },
   { path: "customers", label: "Customers" },
   { path: "leads", label: "Enquiries" },
   { path: "follow-ups", label: "Follow-ups" },
   { path: "quotations", label: "Quotations" },
   { path: "negotiations", label: "Negotiations" },
+  { path: "payments", label: "Advance Payments" },
 ];
 
 function HomeRedirect() {
@@ -67,6 +71,8 @@ export default function App() {
               element={
                 module.path === "dashboard" ? (
                   <AdminDashboard />
+                ) : module.path === "inventory" ? (
+                  <Inventory />
                 ) : module.path === "customers" ? (
                   <Customers />
                 ) : module.path === "leads" ? (
@@ -79,6 +85,10 @@ export default function App() {
                   <Negotiations />
                 ) : module.path === "employees" ? (
                   <Employees />
+                ) : module.path === "reports" ? (
+                  <Reports />
+                ) : module.path === "payments" ? (
+                  <AdvancePayments />
                 ) : (
                   <Placeholder title={module.label} />
                 )
@@ -98,6 +108,8 @@ export default function App() {
               element={
                 module.path === "dashboard" ? (
                   <EmployeeDashboard />
+                ) : module.path === "inventory" ? (
+                  <Inventory />
                 ) : module.path === "customers" ? (
                   <Customers />
                 ) : module.path === "leads" ? (
@@ -108,6 +120,8 @@ export default function App() {
                   <Quotations />
                 ) : module.path === "negotiations" ? (
                   <Negotiations />
+                ) : module.path === "payments" ? (
+                  <AdvancePayments />
                 ) : (
                   <Placeholder title={module.label} />
                 )
