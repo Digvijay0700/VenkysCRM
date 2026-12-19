@@ -9,7 +9,7 @@ import {
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 
-export type UserRole = "admin" | "employee";
+export type UserRole = "admin" | "employee" | "sales";
 
 type AuthContextType = {
   user: User | null;
@@ -97,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsActive(null);
       } else {
         setRole(
-          data.role === "admin" || data.role === "employee"
+          data.role === "admin" || data.role === "employee" || data.role === "sales"
             ? data.role
             : null
         );

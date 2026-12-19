@@ -41,8 +41,45 @@ type Update = {
   sent_to_customer_date: string | null;
   revision_number: number;
   quotation_reference: string | null;
+  quotation_id: string | null;
   notes: string | null;
   created_at: string;
+};
+
+type PricedQuote = {
+  id: string;
+  quote_number: string | null;
+  enquiry_id: string;
+  status: string;
+  quotation_date: string;
+  valid_until: string;
+  reference: string | null;
+  bill_to: Record<string, string> | null;
+  tax_mode: string;
+  freight: number;
+  subtotal: number;
+  taxable_value: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  grand_total: number;
+  terms: string | null;
+  customer_notes: string | null;
+};
+
+type PricedQuoteItem = {
+  id: string;
+  quotation_id: string;
+  position: number;
+  name: string;
+  description: string | null;
+  hsn_sac: string | null;
+  quantity: number;
+  unit: string | null;
+  rate: number;
+  discount_pct: number;
+  gst_pct: number;
+  line_amount: number;
 };
 
 type QuotationDetail = {
@@ -80,6 +117,10 @@ const printableDate = (value: string | null | undefined) =>
 
 const revisionLabel = (revisionNumber: number) =>
   revisionNumber <= 1 ? "Q-001" : `Q-001-R${revisionNumber - 1}`;
+const inr = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value) || 0);
+const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[character] || character));
 
 export default function Quotations() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -89,6 +130,8 @@ export default function Quotations() {
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [requests, setRequests] = useState<Request[]>([]);
   const [updates, setUpdates] = useState<Update[]>([]);
+  const [pricedQuotes, setPricedQuotes] = useState<PricedQuote[]>([]);
+  const [pricedQuoteItems, setPricedQuoteItems] = useState<PricedQuoteItem[]>([]);
   const [enquiryProducts, setEnquiryProducts] = useState<EnquiryProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -96,6 +139,7 @@ export default function Quotations() {
   const [success, setSuccess] = useState("");
   const [selectedRequest, setSelectedRequest] = useState<Request | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<QuotationDetail | null>(null);
+  const [selectedPricedQuote, setSelectedPricedQuote] = useState<PricedQuote | null>(null);
   const [printData, setPrintData] = useState<InternalRequestPrintData | null>(null);
   const [printLoading, setPrintLoading] = useState(false);
 
@@ -115,11 +159,13 @@ export default function Quotations() {
 
     if (isEmployee) enquiryQuery.eq("assigned_to", user.id);
 
-    const [e, r, u, p] = await Promise.all([
+    const [e, r, u, p, q, qi] = await Promise.all([
       enquiryQuery,
       getSupabase().from("quotation_requests").select("*").order("requested_at", { ascending: false }),
       getSupabase().from("quotation_updates").select("*").order("created_at", { ascending: false }),
       getSupabase().from("enquiry_products").select("*").order("enquiry_id").order("position"),
+      getSupabase().from("quotations").select("*").order("created_at", { ascending: false }),
+      getSupabase().from("quotation_items").select("*").order("position"),
     ]);
 
     if (e.error) setError(e.error.message);
@@ -132,6 +178,10 @@ export default function Quotations() {
     else setUpdates((u.data || []) as Update[]);
     if (p.error) setError(p.error.message);
     else setEnquiryProducts((p.data || []) as EnquiryProduct[]);
+    if (q.error) setError(`Could not load returned quotation details: ${q.error.message}`);
+    else setPricedQuotes((q.data || []) as PricedQuote[]);
+    if (qi.error) setError(`Could not load quotation items: ${qi.error.message}`);
+    else setPricedQuoteItems((qi.data || []) as PricedQuoteItem[]);
 
     setLoading(false);
   }, [user, isEmployee]);
@@ -169,6 +219,14 @@ export default function Quotations() {
       return;
     }
     setSelectedDetail({ request, revision });
+  };
+  const openPricedQuote = (revision: Update) => {
+    const quote = pricedQuotes.find((item) => item.id === revision.quotation_id);
+    if (!quote) {
+      setError("The priced quotation is not available. Refresh the page and check that the Sales quotation migration has been applied.");
+      return;
+    }
+    setSelectedPricedQuote(quote);
   };
   const updatesFor = (id: string) =>
     updates.filter((u) => u.quotation_request_id === id)
@@ -315,6 +373,25 @@ export default function Quotations() {
     setError("");
     setSuccess("");
 
+    if (revision.quotation_id) {
+      const { error: sendError } = await getSupabase().rpc("mark_returned_quotation_sent", {
+        p_revision_id: revision.id,
+      });
+      if (sendError) {
+        setError(sendError.message);
+        setSaving(false);
+        return;
+      }
+      await loadData();
+      setSelectedPricedQuote(null);
+      setSelectedDetail((current) => current?.revision?.id === revision.id
+        ? { ...current, revision: { ...current.revision, sent_to_customer_date: today() } }
+        : current);
+      setSuccess("Priced quotation marked as sent to the customer.");
+      setSaving(false);
+      return;
+    }
+
     const { data: updatedRevision, error: updateError } = await supabase
       .from("quotation_updates")
       .update({ sent_to_customer_date: today() })
@@ -356,6 +433,25 @@ export default function Quotations() {
     }
 
     setSaving(false);
+  };
+
+  const printPricedQuote = (quote: PricedQuote) => {
+    const quoteItems = pricedQuoteItems.filter((item) => item.quotation_id === quote.id)
+      .sort((a, b) => a.position - b.position);
+    const bill = quote.bill_to || {};
+    const rows = quoteItems.map((item) => `<tr><td>${escapeHtml(item.name)}${item.description ? `<small>${escapeHtml(item.description).replace(/\n/g, "<br>")}</small>` : ""}</td><td>${escapeHtml(item.hsn_sac || "—")}</td><td>${escapeHtml(`${item.quantity} ${item.unit || ""}`)}</td><td>${inr(item.rate)}</td><td>${Number(item.discount_pct) || 0}%</td><td>${Number(item.gst_pct) || 0}%</td><td>${inr(item.line_amount)}</td></tr>`).join("");
+    const taxLines = quote.tax_mode === "intra"
+      ? `<p>CGST <b>${inr(quote.cgst)}</b></p><p>SGST <b>${inr(quote.sgst)}</b></p>`
+      : `<p>IGST <b>${inr(quote.igst)}</b></p>`;
+    const popup = window.open("", "_blank");
+    if (!popup) {
+      setError("Allow pop-ups to print or save the quotation as a PDF.");
+      return;
+    }
+    popup.document.open();
+    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(quote.quote_number || "Quotation")}</title><style>@page{size:A4;margin:15mm}*{box-sizing:border-box}body{font:12px/1.5 Arial,sans-serif;color:#24364b;margin:0}header{display:flex;justify-content:space-between;gap:25px;border-bottom:3px solid #123b68;padding-bottom:15px}h1{margin:0;color:#123b68;font-size:22px}h2{margin:0;color:#123b68;font-size:20px}p{margin:4px 0}.parties{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:20px 0}.party{border:1px solid #d7e0e9;padding:12px;border-radius:5px}.party h3{margin:0 0 7px;color:#123b68}table{width:100%;border-collapse:collapse;margin:15px 0}th,td{border:1px solid #d4dce6;padding:7px 5px;text-align:right;font-size:10px}th{background:#edf2f7}td:first-child,th:first-child{text-align:left}td small{display:block;color:#63758a;margin-top:3px}.totals{width:290px;margin-left:auto}.totals p,.totals h3{display:flex;justify-content:space-between;margin:5px 0}.totals h3{border-top:2px solid #123b68;padding-top:9px;color:#123b68}.terms{margin-top:24px;white-space:pre-line}.sign{margin:50px 0 0 auto;width:210px;border-top:1px solid #61758d;text-align:center;padding-top:8px}</style></head><body><header><div><h1>BALA INDUSTRIES</h1><p>${escapeHtml("Gat No. 88, Jambhul, Maval, Pune")}</p></div><div><h2>QUOTATION</h2><p><b>No.</b> ${escapeHtml(quote.quote_number || "—")}</p><p><b>Date</b> ${escapeHtml(quote.quotation_date)}</p><p><b>Valid until</b> ${escapeHtml(quote.valid_until)}</p></div></header><section class="parties"><div class="party"><h3>From</h3><b>Bala Industries &amp; Entertainment Pvt. Ltd.</b><p>Gat No. 88, Jambhul, Maval, Pune</p></div><div class="party"><h3>Bill to</h3><b>${escapeHtml(bill.name)}</b><p>${escapeHtml(bill.company)}</p><p>${escapeHtml(bill.phone)} · ${escapeHtml(bill.email)}</p><p>${escapeHtml(bill.address)}</p></div></section><table><thead><tr><th>Product</th><th>HSN/SAC</th><th>Quantity</th><th>Rate</th><th>Disc.</th><th>GST</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="totals"><p>Subtotal <b>${inr(quote.subtotal)}</b></p>${taxLines}<p>Freight <b>${inr(quote.freight)}</b></p><h3>Grand total <b>${inr(quote.grand_total)}</b></h3></section>${quote.customer_notes ? `<section class="terms"><h3>Notes</h3><p>${escapeHtml(quote.customer_notes)}</p></section>` : ""}<section class="terms"><h3>Terms and conditions</h3><p>${escapeHtml(quote.terms)}</p></section><div class="sign">Authorised Signatory</div></body></html>`);
+    popup.document.close();
+    popup.onload = () => { popup.focus(); popup.print(); };
   };
 
   const statusLabel = (status: string) => {
@@ -507,6 +603,16 @@ export default function Quotations() {
                     <div className="quotation-card-side">
                       {revision.sent_to_customer_date ? (
                         <span className="quotation-status received">Forwarded · {revision.sent_to_customer_date}</span>
+                      ) : revision.quotation_id ? (
+                        <button
+                          className="btn-primary"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openPricedQuote(revision);
+                          }}
+                        >
+                          Review priced quotation
+                        </button>
                       ) : canManage ? (
                         <button
                           className="btn-primary"
@@ -655,9 +761,59 @@ export default function Quotations() {
               </button>
             </div>
           )}
-          <p className="record-detail-empty">
-            Price details are not stored in the CRM quotation records.
-          </p>
+          {!selectedDetail.revision?.quotation_id && <p className="record-detail-empty">
+            Price details are not stored in this legacy CRM quotation record.
+          </p>}
+        </RecordModal>
+      )}
+      {selectedPricedQuote && (
+        <RecordModal
+          title={selectedPricedQuote.quote_number || "Returned quotation"}
+          status={selectedPricedQuote.status === "Sent" ? "Sent to Customer" : "Ready for Marketing"}
+          onClose={() => setSelectedPricedQuote(null)}
+        >
+          <DetailSection
+            title="Customer quotation"
+            fields={[
+              { label: "Customer", value: selectedPricedQuote.bill_to?.name },
+              { label: "Company", value: selectedPricedQuote.bill_to?.company },
+              { label: "Quote number", value: selectedPricedQuote.quote_number },
+              { label: "Date", value: selectedPricedQuote.quotation_date },
+              { label: "Valid until", value: selectedPricedQuote.valid_until },
+              { label: "Reference", value: selectedPricedQuote.reference },
+            ]}
+          />
+          <DetailSection title="Priced items">
+            <div className="record-detail-list">
+              {pricedQuoteItems.filter((item) => item.quotation_id === selectedPricedQuote.id)
+                .sort((a, b) => a.position - b.position).map((item) => (
+                  <div className="record-detail-list-item" key={item.id}>
+                    <strong>{item.name} · {inr(item.line_amount)}</strong>
+                    <span>{`${item.quantity} ${item.unit || ""}`.trim()} × {inr(item.rate)} · GST {item.gst_pct}%{Number(item.discount_pct) ? ` · Discount ${item.discount_pct}%` : ""}{item.hsn_sac ? ` · HSN ${item.hsn_sac}` : ""}</span>
+                    {item.description && <span>{item.description}</span>}
+                  </div>
+                ))}
+            </div>
+          </DetailSection>
+          <DetailSection
+            title="Totals and terms"
+            fields={[
+              { label: "Subtotal", value: inr(selectedPricedQuote.subtotal) },
+              { label: selectedPricedQuote.tax_mode === "intra" ? "CGST" : "IGST", value: inr(selectedPricedQuote.tax_mode === "intra" ? selectedPricedQuote.cgst : selectedPricedQuote.igst) },
+              ...(selectedPricedQuote.tax_mode === "intra" ? [{ label: "SGST", value: inr(selectedPricedQuote.sgst) }] : []),
+              { label: "Freight", value: inr(selectedPricedQuote.freight) },
+              { label: "Grand total", value: inr(selectedPricedQuote.grand_total) },
+              { label: "Customer notes", value: selectedPricedQuote.customer_notes },
+              { label: "Terms", value: selectedPricedQuote.terms },
+            ]}
+          />
+          <div className="record-detail-actions">
+            <button type="button" className="btn-secondary" onClick={() => printPricedQuote(selectedPricedQuote)}>Print / Save as PDF</button>
+            {selectedPricedQuote.status === "Draft" && (() => {
+              const revision = updates.find((item) => item.quotation_id === selectedPricedQuote.id);
+              return revision ? <button type="button" className="btn-primary" disabled={saving} onClick={() => void forwardToCustomer(revision)}>{saving ? "Saving…" : "Mark as sent to customer"}</button> : null;
+            })()}
+          </div>
         </RecordModal>
       )}
     </div>
