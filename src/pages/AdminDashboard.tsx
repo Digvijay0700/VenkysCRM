@@ -1,14 +1,25 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getSupabase } from "../lib/supabase";
+import RecordModal, { DetailSection } from "../components/RecordModal";
 
 type RecentEnquiry = {
   id: string;
+  customer_id: string | null;
   customer_name: string;
+  company_name: string | null;
   phone: string;
+  email: string | null;
   source: string;
+  product: string | null;
+  quantity: string | null;
+  location: string | null;
   status: string;
+  notes: string | null;
+  follow_up_date: string | null;
+  assigned_to: string | null;
   created_at: string;
+  updated_at: string;
 };
 
 export default function AdminDashboard() {
@@ -19,7 +30,11 @@ export default function AdminDashboard() {
     { label: "Quotation Requests", value: "...", note: "Sales coordination", path: "/admin/quotations" },
   ]);
   const [recentEnquiries, setRecentEnquiries] = useState<RecentEnquiry[]>([]);
+  const [allEnquiries, setAllEnquiries] = useState<RecentEnquiry[]>([]);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const [selectedEnquiry, setSelectedEnquiry] = useState<RecentEnquiry | null>(null);
+  const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
+  const [statusLoading, setStatusLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -32,7 +47,7 @@ export default function AdminDashboard() {
           getSupabase().from("follow_ups").select("id", { count: "exact", head: true }).eq("is_completed", false),
           getSupabase().from("quotation_requests").select("id", { count: "exact", head: true }),
           getSupabase().from("enquiries")
-            .select("id, customer_name, phone, source, status, created_at")
+            .select("id, customer_id, customer_name, company_name, phone, email, source, product, quantity, location, status, notes, follow_up_date, assigned_to, created_at, updated_at")
             .order("created_at", { ascending: false }).limit(7),
           getSupabase().from("enquiries").select("status"),
         ]);
@@ -60,6 +75,18 @@ export default function AdminDashboard() {
     }
     loadDashboard();
   }, []);
+
+  async function openPipelineStatus(status: string) {
+    setSelectedStatus(status);
+    setStatusLoading(true);
+    setError("");
+    const { data, error: enquiryError } = await getSupabase().from("enquiries")
+      .select("id, customer_id, customer_name, company_name, phone, email, source, product, quantity, location, status, notes, follow_up_date, assigned_to, created_at, updated_at")
+      .eq("status", status).order("created_at", { ascending: false });
+    if (enquiryError) setError(enquiryError.message);
+    else setAllEnquiries((data ?? []) as RecentEnquiry[]);
+    setStatusLoading(false);
+  }
 
   return (
     <div className="admin-dashboard">
@@ -98,13 +125,13 @@ export default function AdminDashboard() {
             recentEnquiries.length === 0 ? <p className="mute">No enquiries yet.</p> :
             <div className="dashboard-quick-links">
               {recentEnquiries.map((item) => (
-                <div className="dashboard-quick-link" key={item.id}>
+                <button type="button" className="dashboard-quick-link dashboard-action-link" key={item.id} onClick={() => setSelectedEnquiry(item)}>
                   <div>
                     <h3>{item.customer_name}</h3>
                     <p>{item.phone} · {item.source}</p>
                   </div>
                   <span>{item.status}</span>
-                </div>
+                </button>
               ))}
             </div>}
         </section>
@@ -117,10 +144,10 @@ export default function AdminDashboard() {
           {Object.entries(statusCounts).length === 0 ? <p className="mute">No pipeline data.</p> :
             <div className="dashboard-quick-links">
               {Object.entries(statusCounts).sort((a, b) => b[1] - a[1]).map(([status, count]) => (
-                <div className="dashboard-quick-link" key={status}>
+                <button type="button" className="dashboard-quick-link dashboard-action-link" key={status} onClick={() => void openPipelineStatus(status)}>
                   <div><h3>{status}</h3></div>
                   <strong>{count}</strong>
-                </div>
+                </button>
               ))}
             </div>}
         </section>
@@ -142,6 +169,49 @@ export default function AdminDashboard() {
           ))}
         </div>
       </section>
+      {selectedStatus && (
+        <RecordModal title={`${selectedStatus} Enquiries`} status={`${statusCounts[selectedStatus] || 0} enquiries`} onClose={() => setSelectedStatus(null)}>
+          <div className="admin-enquiry-results">
+            {statusLoading ? <p className="record-detail-empty">Loading enquiries…</p> : allEnquiries.map((item) => (
+              <button type="button" className="dashboard-quick-link dashboard-action-link" key={item.id} onClick={() => { setSelectedStatus(null); setSelectedEnquiry(item); }}>
+                <div><h3>{item.customer_name}</h3><p>{[
+                  item.company_name,
+                  item.phone,
+                  item.email,
+                  item.product && `${item.product}${item.quantity ? ` · ${item.quantity}` : ""}`,
+                  item.location,
+                  item.source,
+                  item.follow_up_date && `Follow-up ${item.follow_up_date}`,
+                  item.notes,
+                ].filter(Boolean).join(" · ")}</p></div>
+                <span>{new Date(item.created_at).toLocaleDateString("en-IN")}</span>
+              </button>
+            ))}
+          </div>
+        </RecordModal>
+      )}
+      {selectedEnquiry && (
+        <RecordModal title={selectedEnquiry.customer_name} status={selectedEnquiry.status} onClose={() => setSelectedEnquiry(null)}>
+          <DetailSection title="Customer information" fields={[
+            { label: "Customer", value: selectedEnquiry.customer_name },
+            { label: "Company", value: selectedEnquiry.company_name },
+            { label: "Phone", value: selectedEnquiry.phone },
+            { label: "Email", value: selectedEnquiry.email },
+            { label: "Location", value: selectedEnquiry.location },
+          ]} />
+          <DetailSection title="Enquiry details" fields={[
+            { label: "Product", value: selectedEnquiry.product },
+            { label: "Quantity", value: selectedEnquiry.quantity },
+            { label: "Source", value: selectedEnquiry.source },
+            { label: "Status", value: selectedEnquiry.status },
+            { label: "Follow-up date", value: selectedEnquiry.follow_up_date },
+            { label: "Enquiry notes", value: selectedEnquiry.notes },
+            { label: "Assigned employee ID", value: selectedEnquiry.assigned_to },
+            { label: "Created", value: new Date(selectedEnquiry.created_at).toLocaleString("en-IN") },
+            { label: "Last updated", value: selectedEnquiry.updated_at ? new Date(selectedEnquiry.updated_at).toLocaleString("en-IN") : null },
+          ]} />
+        </RecordModal>
+      )}
     </div>
   );
 }

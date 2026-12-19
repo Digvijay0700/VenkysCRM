@@ -635,6 +635,9 @@ textarea:focus {
   border-bottom: 1px solid var(--line);
   text-decoration: none;
 }
+.dashboard-action-link { width: 100%; border: 0; border-bottom: 1px solid #f0f3f7; background: transparent; text-align: left; font: inherit; cursor: pointer; }
+.dashboard-action-link:focus-visible { outline: 2px solid #3478ed; outline-offset: 2px; }
+.admin-enquiry-results { display: flex; flex-direction: column; max-height: 65vh; overflow-y: auto; }
 
 .dashboard-quick-link:last-child {
   border-bottom: 0;
@@ -1182,6 +1185,11 @@ textarea:focus {
 .quotation-summary strong { font-size: 25px; color: #123f70; }
 .quotation-summary span { font-size: 13px; color: #64748b; }
 .quotation-form { background: #fff; border: 1px solid #dce7f2; border-radius: 10px; padding: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.quotation-receive-dialog { width: min(640px, 100%); max-height: min(86vh, 760px); overflow-y: auto; box-shadow: 0 24px 80px rgba(8, 29, 55, .28); }
+.quotation-category-tabs { display: flex; gap: 8px; padding: 6px; border: 1px solid #e2eaf3; border-radius: 11px; background: #f6f9fc; }
+.quotation-category-tabs button { display: flex; align-items: center; gap: 9px; padding: 10px 15px; border: 1px solid transparent; border-radius: 8px; color: #52677f; background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
+.quotation-category-tabs button.active { border-color: #dce8f5; background: #fff; color: #145a9f; box-shadow: 0 2px 7px #18385c12; }
+.quotation-category-tabs span { display: grid; min-width: 22px; height: 22px; place-items: center; border-radius: 20px; background: #edf3fa; font-size: 11px; }
 .quotation-form h2, .quotation-records h2 { margin: 0; font-size: 17px; color: #173b63; }
 .quotation-form h2 { grid-column: 1 / -1; }
 .quotation-form label { display: flex; flex-direction: column; gap: 7px; color: #334155; font-size: 13px; font-weight: 600; }
