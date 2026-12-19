@@ -549,7 +549,7 @@ export default function Quotations() {
 
           <div className="quotation-category-tabs" role="tablist" aria-label="Sales quotation categories">
             <button type="button" role="tab" aria-selected={salesCategory === "sent"} className={salesCategory === "sent" ? "active" : ""} onClick={() => setSalesCategory("sent")}>Sent to Sales <span>{requests.filter((request) => request.status === "Sent to Sales").length}</span></button>
-            <button type="button" role="tab" aria-selected={salesCategory === "received"} className={salesCategory === "received" ? "active" : ""} onClick={() => setSalesCategory("received")}>Received from Sales <span>{updates.filter((update) => update.received_date).length}</span></button>
+            <button type="button" role="tab" aria-selected={salesCategory === "received"} className={salesCategory === "received" ? "active" : ""} onClick={() => setSalesCategory("received")}>{role === "admin" ? "Received to Marketing" : "Received from Sales"} <span>{updates.filter((update) => update.received_date).length}</span></button>
           </div>
 
           {salesCategory === "sent" && <section className="quotation-records">
