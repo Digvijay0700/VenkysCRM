@@ -19,6 +19,7 @@ export default function Employees() {
   const [accountRole, setAccountRole] = useState<"employee" | "sales">("employee");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [employeeToDelete, setEmployeeToDelete] = useState<Employee | null>(null);
 
   const loadEmployees = useCallback(async () => {
     setLoading(true);
@@ -43,7 +44,7 @@ export default function Employees() {
     void loadEmployees();
   }, [loadEmployees]);
 
-  async function performAction(payload: Record<string, string>) {
+  async function performAction(payload: Record<string, string>): Promise<boolean> {
     setSaving(true);
     setMessage("");
     setError("");
@@ -54,15 +55,25 @@ export default function Employees() {
     );
 
     if (functionError) {
-      setError(functionError.message);
+      let detail = functionError.message;
+      if (functionError.context instanceof Response) {
+        const responseBody = await functionError.context.clone().json().catch(() => null);
+        if (typeof responseBody?.error === "string") detail = responseBody.error;
+      }
+      setError(detail);
+      setSaving(false);
+      return false;
     } else if (data?.error) {
       setError(data.error);
+      setSaving(false);
+      return false;
     } else {
       setMessage(data?.message ?? "Operation completed.");
       await loadEmployees();
     }
 
     setSaving(false);
+    return true;
   }
 
   async function handleInvite(event: FormEvent<HTMLFormElement>) {
@@ -83,21 +94,18 @@ export default function Employees() {
   }
 
   async function toggleEmployee(employee: Employee) {
-    const action = employee.is_active ? "deactivate" : "reactivate";
-
-    if (
-      employee.is_active &&
-      !window.confirm(
-        `Deactivate ${employee.full_name || employee.email}? They will lose CRM login access.`
-      )
-    ) {
-      return;
-    }
-
     await performAction({
-      action,
+      action: "reactivate",
       employee_id: employee.id,
     });
+  }
+
+  async function deleteEmployee(employee: Employee) {
+    const deleted = await performAction({
+      action: "delete",
+      employee_id: employee.id,
+    });
+    if (deleted) setEmployeeToDelete(null);
   }
 
   const activeCount = employees.filter((e) => e.is_active).length;
@@ -257,18 +265,26 @@ export default function Employees() {
                       )}
                     </td>
                     <td style={tdStyle}>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void toggleEmployee(employee)}
-                        style={
-                          employee.is_active
-                            ? deactivateButtonStyle
-                            : buttonStyle
-                        }
-                      >
-                        {employee.is_active ? "Deactivate" : "Reactivate"}
-                      </button>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {!employee.is_active && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void toggleEmployee(employee)}
+                            style={buttonStyle}
+                          >
+                            Reactivate
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setEmployeeToDelete(employee)}
+                          style={deactivateButtonStyle}
+                        >
+                          Delete Permanently
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -277,6 +293,46 @@ export default function Employees() {
           </div>
         )}
       </section>
+
+      {employeeToDelete && (
+        <div style={dialogOverlayStyle}>
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-employee-title"
+            style={dialogStyle}
+          >
+            <h2 id="delete-employee-title" style={{ marginTop: 0 }}>
+              Permanently delete team member?
+            </h2>
+            <p>
+              Delete <strong>{employeeToDelete.full_name || employeeToDelete.email}</strong> and remove their CRM login permanently?
+            </p>
+            <p style={{ color: "#64748b", fontSize: 13 }}>
+              Their leads, customer records, quotations, payment history, and audit history will stay in the CRM. Records assigned to them and employee ownership details will transfer to your Admin account.
+            </p>
+            {error && <p role="alert" style={{ color: "#dc2626", fontSize: 13 }}>{error}</p>}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 22 }}>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setEmployeeToDelete(null)}
+                style={secondaryButtonStyle}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void deleteEmployee(employeeToDelete)}
+                style={deactivateButtonStyle}
+              >
+                {saving ? "Deleting..." : "Delete Permanently"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -351,6 +407,24 @@ const deactivateButtonStyle = {
   borderRadius: 7,
   padding: "9px 12px",
   cursor: "pointer",
+};
+
+const dialogOverlayStyle = {
+  position: "fixed" as const,
+  inset: 0,
+  zIndex: 1000,
+  background: "rgba(15, 23, 42, 0.55)",
+  display: "grid",
+  placeItems: "center",
+  padding: 20,
+};
+
+const dialogStyle = {
+  width: "min(100%, 480px)",
+  background: "#ffffff",
+  borderRadius: 12,
+  padding: 24,
+  boxShadow: "0 20px 50px rgba(15, 23, 42, 0.25)",
 };
 
 const thStyle = {

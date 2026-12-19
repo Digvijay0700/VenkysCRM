@@ -77,6 +77,11 @@ Deno.serve(async (req: Request) => {
       },
     });
 
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
     const { data: adminProfile, error: adminError } = await supabase
       .from("profiles")
       .select("role, is_active")
@@ -98,6 +103,70 @@ Deno.serve(async (req: Request) => {
     }
 
     const { action } = body;
+
+    // PERMANENTLY DELETE A TEAM ACCOUNT
+    if (action === "delete") {
+      const employeeId =
+        typeof body.employee_id === "string" ? body.employee_id : "";
+
+      if (!employeeId) {
+        return jsonResponse({ error: "Team account ID is required." }, 400, origin);
+      }
+
+      const { data: employee, error: employeeError } = await supabase
+        .from("profiles")
+        .select("id, email, role")
+        .eq("id", employeeId)
+        .single();
+
+      if (
+        employeeError ||
+        !employee ||
+        !["employee", "sales"].includes(employee.role)
+      ) {
+        return jsonResponse({ error: "Team account not found." }, 404, origin);
+      }
+
+      const { error: banError } = await supabase.auth.admin.updateUserById(
+        employeeId,
+        { ban_duration: "876000h" },
+      );
+      if (banError) {
+        console.error("Employee access block before deletion failed:", banError.message);
+        return jsonResponse({ error: "Could not block the employee login for deletion." }, 500, origin);
+      }
+
+      const { error: prepareError } = await userClient.rpc(
+        "admin_prepare_employee_delete",
+        { p_employee_id: employeeId },
+      );
+      if (prepareError) {
+        console.error("Employee records could not be prepared for deletion:", prepareError.message);
+        await supabase.auth.admin.updateUserById(employeeId, { ban_duration: "none" });
+        return jsonResponse({ error: prepareError.message }, 500, origin);
+      }
+
+      const { error: deleteError } = await supabase.auth.admin.deleteUser(employeeId);
+      if (deleteError) {
+        console.error("Employee login deletion failed:", deleteError.message);
+        return jsonResponse({
+          error: "The account has been disabled and its CRM records transferred, but permanent login deletion failed. Retry Delete Permanently to finish.",
+        }, 500, origin);
+      }
+
+      await supabase.from("activity_logs").insert({
+        user_id: user.id,
+        record_type: "employee",
+        record_id: employeeId,
+        action: "employee_deleted",
+        old_values: { email: employee.email, role: employee.role },
+      });
+
+      return jsonResponse({
+        success: true,
+        message: "Team account and login permanently deleted. CRM records were transferred to Admin.",
+      }, 200, origin);
+    }
 
     // INVITE EMPLOYEE
     if (action === "invite") {
