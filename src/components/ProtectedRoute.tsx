@@ -9,7 +9,10 @@ export default function ProtectedRoute({
 }) {
   const { user, role, loading, isActive } = useAuth();
 
-  if (loading) {
+  // Session restoration can finish just before the profile-loading effect starts.
+  // Wait for that profile state so a browser refresh does not send valid users
+  // through Login and its dashboard redirect.
+  if (loading || (user && isActive === null)) {
     return <div className="auth-loading">Loading CRM...</div>;
   }
 

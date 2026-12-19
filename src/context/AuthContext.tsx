@@ -94,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) {
         console.error("Unable to load CRM profile:", error.message);
         setRole(null);
-        setIsActive(null);
+        setIsActive(false);
       } else {
         setRole(
           data.role === "admin" || data.role === "employee" || data.role === "sales"
