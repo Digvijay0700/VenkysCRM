@@ -7,6 +7,7 @@ type Enquiry = {
   customer_name: string;
   company_name: string | null;
   assigned_to: string | null;
+  status: string;
 };
 
 type Negotiation = {
@@ -18,6 +19,20 @@ type Negotiation = {
   notes: string | null;
   next_action: string | null;
   created_at: string;
+  customer_decision: string | null;
+  follow_up_type: string | null;
+  revision_reason: string | null;
+  requested_changes: string | null;
+  relevant_products: string | null;
+  quantity_changes: string | null;
+  price_discount_changes: string | null;
+  next_follow_up_date: string | null;
+  quotation_request_id: string | null;
+};
+
+type QuotationRequest = {
+  id: string;
+  enquiry_id: string;
 };
 
 export default function Negotiations() {
@@ -28,6 +43,7 @@ export default function Negotiations() {
   const [records, setRecords] = useState<Negotiation[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedEnquiry, setSelectedEnquiry] = useState("");
   const [discussionDate, setDiscussionDate] = useState(
@@ -36,6 +52,15 @@ export default function Negotiations() {
   const [customerResponse, setCustomerResponse] = useState("");
   const [notes, setNotes] = useState("");
   const [nextAction, setNextAction] = useState("");
+  const [customerDecision, setCustomerDecision] = useState("");
+  const [followUpType, setFollowUpType] = useState("");
+  const [revisionReason, setRevisionReason] = useState("");
+  const [requestedChanges, setRequestedChanges] = useState("");
+  const [relevantProducts, setRelevantProducts] = useState("");
+  const [quantityChanges, setQuantityChanges] = useState("");
+  const [priceChanges, setPriceChanges] = useState("");
+  const [nextFollowUpDate, setNextFollowUpDate] = useState("");
+  const [quotationRequests, setQuotationRequests] = useState<QuotationRequest[]>([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -46,17 +71,21 @@ export default function Negotiations() {
 
     const enquiryQuery = supabase
       .from("enquiries")
-      .select("id, customer_name, company_name, assigned_to")
+      .select("id, customer_name, company_name, assigned_to, status")
       .order("created_at", { ascending: false });
 
     if (isEmployee) enquiryQuery.eq("assigned_to", user.id);
 
-    const [e, n] = await Promise.all([
+    const [e, n, q] = await Promise.all([
       enquiryQuery,
       supabase
         .from("negotiations")
         .select("*")
         .order("discussion_date", { ascending: false }),
+      supabase
+        .from("quotation_requests")
+        .select("id, enquiry_id")
+        .order("requested_at", { ascending: false }),
     ]);
 
     if (e.error) setError(e.error.message);
@@ -64,6 +93,8 @@ export default function Negotiations() {
 
     if (n.error) setError(n.error.message);
     else setRecords((n.data || []) as Negotiation[]);
+    if (q.error) setError(q.error.message);
+    else setQuotationRequests((q.data || []) as QuotationRequest[]);
 
     setLoading(false);
   }, [user, isEmployee]);
@@ -77,10 +108,38 @@ export default function Negotiations() {
   const addNegotiation = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!user || !selectedEnquiry) return;
+    if (!customerDecision) {
+      setError("Select the customer's response.");
+      return;
+    }
+    if (customerDecision === "Follow-up Again" && !followUpType) {
+      setError("Choose Ordinary Follow-up or Revised Quotation Required.");
+      return;
+    }
+    if (customerDecision === "Follow-up Again" && !nextFollowUpDate) {
+      setError("Select the next follow-up date.");
+      return;
+    }
+    if (customerDecision === "Follow-up Again" && followUpType === "Revised Quotation Required" &&
+        (!revisionReason.trim() || !requestedChanges.trim())) {
+      setError("Enter the revision reason and requested changes.");
+      return;
+    }
 
     setSaving(true);
     setError("");
     setSuccess("");
+
+    const linkedRequest = quotationRequests
+      .find((request) => request.enquiry_id === selectedEnquiry);
+
+    const nextActionText = customerDecision === "Confirmed"
+      ? "Customer confirmed quotation; awaiting advance payment"
+      : customerDecision === "Not Confirmed"
+        ? "Customer did not confirm quotation"
+        : followUpType === "Revised Quotation Required"
+          ? "Prepare revised quotation and send to customer"
+          : "Ordinary follow-up";
 
     const { error: insertError } = await supabase.from("negotiations").insert({
       enquiry_id: selectedEnquiry,
@@ -90,23 +149,90 @@ export default function Negotiations() {
         : new Date().toISOString(),
       customer_response: customerResponse.trim() || null,
       notes: notes.trim() || null,
-      next_action: nextAction.trim() || null,
+      next_action: nextAction.trim() || nextActionText,
+      customer_decision: customerDecision,
+      follow_up_type: customerDecision === "Follow-up Again" ? followUpType : null,
+      revision_reason: followUpType === "Revised Quotation Required" ? revisionReason.trim() : null,
+      requested_changes: followUpType === "Revised Quotation Required" ? requestedChanges.trim() : null,
+      relevant_products: followUpType === "Revised Quotation Required" ? relevantProducts.trim() || null : null,
+      quantity_changes: followUpType === "Revised Quotation Required" ? quantityChanges.trim() || null : null,
+      price_discount_changes: followUpType === "Revised Quotation Required" ? priceChanges.trim() || null : null,
+      next_follow_up_date: customerDecision === "Follow-up Again" ? nextFollowUpDate : null,
+      quotation_request_id: linkedRequest?.id || null,
     });
 
     if (insertError) {
       setError(insertError.message);
     } else {
-      setSuccess("Negotiation discussion recorded.");
+      if (customerDecision === "Follow-up Again") {
+        await supabase.from("follow_ups").insert({
+          enquiry_id: selectedEnquiry,
+          employee_id: user.id,
+          scheduled_date: nextFollowUpDate,
+          notes: followUpType === "Revised Quotation Required"
+            ? `Revised quotation required: ${revisionReason.trim()}`
+            : `Ordinary follow-up: ${notes.trim() || "Discussion notes recorded"}`,
+        });
+      }
+
+      const nextStatus = customerDecision === "Confirmed"
+        ? "Awaiting Advance Payment"
+        : customerDecision === "Not Confirmed"
+          ? "Lost"
+          : "Follow-up";
+      const { error: statusError } = await supabase.from("enquiries")
+        .update({ status: nextStatus, updated_at: new Date().toISOString() })
+        .eq("id", selectedEnquiry).neq("status", "Won").neq("status", "Lost");
+      if (statusError) setError(`Negotiation saved, but enquiry status was not updated: ${statusError.message}`);
+      else setSuccess("Negotiation discussion recorded.");
       setShowForm(false);
       setSelectedEnquiry("");
       setDiscussionDate(new Date().toISOString().slice(0, 10));
       setCustomerResponse("");
       setNotes("");
       setNextAction("");
+      setCustomerDecision("");
+      setFollowUpType("");
+      setRevisionReason("");
+      setRequestedChanges("");
+      setRelevantProducts("");
+      setQuantityChanges("");
+      setPriceChanges("");
+      setNextFollowUpDate("");
       await loadData();
     }
 
     setSaving(false);
+  };
+
+  const markCustomerAccepted = async (enquiry: Enquiry) => {
+    if (!isEmployee || !user || enquiry.status !== "Negotiation") return;
+
+    setAcceptingId(enquiry.id);
+    setError("");
+    setSuccess("");
+
+    const { data, error: updateError } = await supabase
+      .from("enquiries")
+      .update({
+        status: "Awaiting Advance Payment",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", enquiry.id)
+      .eq("status", "Negotiation")
+      .select("id")
+      .maybeSingle();
+
+    if (updateError) {
+      setError(updateError.message);
+    } else if (!data) {
+      setError("This enquiry has changed. Refresh and check its current status.");
+    } else {
+      setSuccess(`${enquiry.customer_name}: customer acceptance recorded. Awaiting advance payment.`);
+      await loadData();
+    }
+
+    setAcceptingId(null);
   };
 
   const groupedRecords = enquiries.map((enquiry) => ({
@@ -167,6 +293,62 @@ export default function Negotiations() {
               onChange={(e) => setDiscussionDate(e.target.value)}
             />
           </label>
+
+          <label className="negotiation-wide">
+            Customer response *
+            <select required value={customerDecision}
+              onChange={(event) => setCustomerDecision(event.target.value)}>
+              <option value="">Select response</option>
+              <option value="Confirmed">Confirmed</option>
+              <option value="Not Confirmed">Not Confirmed</option>
+              <option value="Follow-up Again">Follow-up Again</option>
+            </select>
+          </label>
+
+          {customerDecision === "Follow-up Again" && (
+            <>
+              <label className="negotiation-wide">
+                Follow-up type *
+                <select required value={followUpType}
+                  onChange={(event) => setFollowUpType(event.target.value)}>
+                  <option value="">Select follow-up type</option>
+                  <option value="Ordinary Follow-up">Ordinary Follow-up</option>
+                  <option value="Revised Quotation Required">Revised Quotation Required</option>
+                </select>
+              </label>
+              {followUpType === "Revised Quotation Required" && (
+                <>
+                  <label className="negotiation-wide">Reason for revision *
+                    <textarea required rows={2} value={revisionReason}
+                      onChange={(event) => setRevisionReason(event.target.value)}
+                      placeholder="Why does the quotation need revision?" />
+                  </label>
+                  <label className="negotiation-wide">Requested changes *
+                    <textarea required rows={3} value={requestedChanges}
+                      onChange={(event) => setRequestedChanges(event.target.value)}
+                      placeholder="Specifications, quantities, commercial terms or product changes" />
+                  </label>
+                  <label>Relevant products
+                    <input value={relevantProducts}
+                      onChange={(event) => setRelevantProducts(event.target.value)} />
+                  </label>
+                  <label>Quantity changes
+                    <input value={quantityChanges}
+                      onChange={(event) => setQuantityChanges(event.target.value)} />
+                  </label>
+                  <label>Price or discount changes
+                    <input value={priceChanges}
+                      onChange={(event) => setPriceChanges(event.target.value)} />
+                  </label>
+                </>
+              )}
+              <label>Next follow-up date *
+                <input type="date" required min={new Date().toISOString().slice(0, 10)}
+                  value={nextFollowUpDate}
+                  onChange={(event) => setNextFollowUpDate(event.target.value)} />
+              </label>
+            </>
+          )}
 
           <label className="negotiation-wide">
             Customer response / counteroffer
@@ -247,9 +429,24 @@ export default function Negotiations() {
                   <strong>{enquiry.customer_name}</strong>
                   {enquiry.company_name && <span>{enquiry.company_name}</span>}
                 </div>
-                <span className="negotiation-count">
-                  {history.length} {history.length === 1 ? "Discussion" : "Discussions"}
-                </span>
+                <div className="negotiation-card-actions">
+                  <span className="negotiation-count">
+                    {history.length} {history.length === 1 ? "Discussion" : "Discussions"}
+                  </span>
+                  {isEmployee && enquiry.status === "Negotiation" && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={acceptingId === enquiry.id}
+                      onClick={() => markCustomerAccepted(enquiry)}
+                    >
+                      {acceptingId === enquiry.id ? "Updating..." : "Customer Accepted"}
+                    </button>
+                  )}
+                  {enquiry.status === "Awaiting Advance Payment" && (
+                    <span className="negotiation-count">Awaiting Advance</span>
+                  )}
+                </div>
               </div>
 
               <div className="negotiation-history">
@@ -267,6 +464,22 @@ export default function Negotiations() {
                       <div>
                         <span className="negotiation-field-label">Customer response / counteroffer</span>
                         <p>{record.customer_response}</p>
+                      </div>
+                    )}
+                    {record.customer_decision && (
+                      <div>
+                        <span className="negotiation-field-label">Customer decision</span>
+                        <p>{record.customer_decision}{record.follow_up_type ? ` · ${record.follow_up_type}` : ""}</p>
+                      </div>
+                    )}
+                    {record.revision_reason && (
+                      <div>
+                        <span className="negotiation-field-label">Quotation revision request</span>
+                        <p>Reason: {record.revision_reason}</p>
+                        {record.requested_changes && <p>Changes: {record.requested_changes}</p>}
+                        {record.relevant_products && <p>Products: {record.relevant_products}</p>}
+                        {record.quantity_changes && <p>Quantities: {record.quantity_changes}</p>}
+                        {record.price_discount_changes && <p>Price / discount: {record.price_discount_changes}</p>}
                       </div>
                     )}
 
