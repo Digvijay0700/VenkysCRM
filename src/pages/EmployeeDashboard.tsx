@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { getSupabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 import RecordModal, { DetailSection } from "../components/RecordModal";
 
@@ -40,6 +40,11 @@ type Customer = {
   notes: string | null;
 };
 
+const localDate = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+
 export default function EmployeeDashboard() {
   const { user } = useAuth();
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
@@ -59,10 +64,10 @@ export default function EmployeeDashboard() {
       setLoading(true);
       setError("");
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDate();
       const monthStart = `${today.slice(0, 7)}-01`;
 
-      const { data: enquiryData, error: enquiryError } = await supabase
+      const { data: enquiryData, error: enquiryError } = await getSupabase()
         .from("enquiries")
         .select("id, customer_id, assigned_to, customer_name, company_name, phone, email, source, product, quantity, location, status, follow_up_date, notes, created_at, updated_at")
         .eq("assigned_to", user!.id)
@@ -81,13 +86,13 @@ export default function EmployeeDashboard() {
 
       if (enquiryIds.length > 0) {
         const [followUpResult, paymentResult] = await Promise.all([
-          supabase
+          getSupabase()
             .from("follow_ups")
             .select("id, enquiry_id, scheduled_date, is_completed")
             .eq("employee_id", user!.id)
             .in("enquiry_id", enquiryIds),
 
-          supabase
+          getSupabase()
             .from("advance_payments")
             .select("enquiry_id")
             .in(
@@ -124,7 +129,7 @@ export default function EmployeeDashboard() {
     loadDashboard();
   }, [user]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
 
   const activeEnquiries = enquiries.filter(
     (item) => !["Won", "Lost"].includes(item.status)
@@ -142,6 +147,16 @@ export default function EmployeeDashboard() {
     (item) => item.status === "Waiting for Sales Quotation"
   ).length;
 
+  const enquiryById = new Map(enquiries.map((item) => [item.id, item]));
+  const pendingFollowUps = followUps
+    .filter((item) => !item.is_completed)
+    .sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date));
+  const reminderGroups = [
+    { key: "overdue", title: "Overdue", items: pendingFollowUps.filter((item) => item.scheduled_date < today), empty: "No overdue follow-ups." },
+    { key: "today", title: "Due today", items: pendingFollowUps.filter((item) => item.scheduled_date === today), empty: "Nothing due today." },
+    { key: "upcoming", title: "Upcoming", items: pendingFollowUps.filter((item) => item.scheduled_date > today), empty: "No upcoming follow-ups." },
+  ];
+
   async function openEnquiry(enquiry: Enquiry) {
     setSelectedEnquiry(enquiry);
     setSelectedCustomer(null);
@@ -149,7 +164,7 @@ export default function EmployeeDashboard() {
     setDetailLoading(true);
 
     if (enquiry.customer_id) {
-      const { data, error: customerError } = await supabase
+      const { data, error: customerError } = await getSupabase()
         .from("customers")
         .select("customer_name, company_name, phone, email, location, address, notes")
         .eq("id", enquiry.customer_id)
@@ -178,7 +193,7 @@ export default function EmployeeDashboard() {
           <h1>Employee Dashboard</h1>
           <p className="mute">Your enquiries, follow-ups and performance.</p>
         </div>
-        <Link to="/employee/leads" className="dashboard-primary-button">
+        <Link to="/employee/leads?new=1" className="dashboard-primary-button">
           + Add Enquiry
         </Link>
       </div>
@@ -204,6 +219,7 @@ export default function EmployeeDashboard() {
             ))}
           </div>
 
+          <div className="employee-home-columns">
           <section className="card employee-recent-panel">
             <div className="employee-section-heading">
               <div>
@@ -257,6 +273,41 @@ export default function EmployeeDashboard() {
               </div>
             )}
           </section>
+
+          <aside className="employee-reminders-panel" aria-label="Follow-up reminders">
+            <div className="employee-reminders-heading">
+              <div>
+                <p className="dashboard-eyebrow">YOUR WORK QUEUE</p>
+                <h2>Follow-up reminders</h2>
+              </div>
+              <Link to="/employee/follow-ups" aria-label="View all follow-ups">View all →</Link>
+            </div>
+            {reminderGroups.map((group) => (
+              <section className={`employee-reminder-group employee-reminder-${group.key}`} key={group.key}>
+                <h3><span>{group.title}</span><strong>{group.items.length}</strong></h3>
+                {group.items.length === 0 ? (
+                  <p className="employee-reminder-empty">{group.empty}</p>
+                ) : (
+                  <ul>
+                    {group.items.slice(0, 3).map((item) => {
+                      const enquiry = enquiryById.get(item.enquiry_id);
+                      return (
+                        <li key={item.id}>
+                          <Link to={`/employee/follow-ups?filter=${group.key}&reminder=${item.id}`}>
+                            <strong>{enquiry?.customer_name || "Customer enquiry"}</strong>
+                            <span>{item.scheduled_date === today ? "Today" : new Date(`${item.scheduled_date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>
+                            <span className="employee-reminder-arrow" aria-hidden="true">→</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {group.items.length > 3 && <Link className="employee-reminder-more" to={`/employee/follow-ups?filter=${group.key}`}>+{group.items.length - 3} more</Link>}
+              </section>
+            ))}
+          </aside>
+          </div>
 
           <div className="employee-quick-links">
             <Link to="/employee/leads">Manage Enquiries</Link>

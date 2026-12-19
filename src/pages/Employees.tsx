@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { supabase } from "../lib/supabase";
+import { getSupabase } from "../lib/supabase";
 
 type Employee = {
   id: string;
@@ -23,7 +23,7 @@ export default function Employees() {
     setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await supabase
+    const { data, error: fetchError } = await getSupabase()
       .from("profiles")
       .select("id, email, full_name, role, is_active, created_at")
       .eq("role", "employee")
@@ -47,7 +47,7 @@ export default function Employees() {
     setMessage("");
     setError("");
 
-    const { data, error: functionError } = await supabase.functions.invoke(
+    const { data, error: functionError } = await getSupabase().functions.invoke(
       "manage-employees",
       { body: payload }
     );

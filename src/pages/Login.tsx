@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 
 export default function Login() {
@@ -13,6 +13,9 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [setupComplete, setSetupComplete] = useState(false);
+  const setupMode =
+    new URLSearchParams(window.location.search).get("mode") === "set-password";
 
   if (loading) return <div className="auth-loading">Loading...</div>;
   if (user) return <Navigate to="/dashboard" replace />;
@@ -76,7 +79,7 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      const { error } = await supabase.auth.updateUser({ password });
+      const { error } = await getSupabase().auth.updateUser({ password });
 
       if (error) throw error;
 

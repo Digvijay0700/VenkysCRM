@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "../lib/supabase";
+import { getSupabase, supabase } from "../lib/supabase";
 import { useAuth } from "../context/AuthContext";
 
 type Enquiry = {
@@ -141,7 +141,7 @@ export default function Negotiations() {
           ? "Prepare revised quotation and send to customer"
           : "Ordinary follow-up";
 
-    const { error: insertError } = await supabase.from("negotiations").insert({
+    const { error: insertError } = await getSupabase().from("negotiations").insert({
       enquiry_id: selectedEnquiry,
       employee_id: user.id,
       discussion_date: discussionDate
@@ -165,7 +165,7 @@ export default function Negotiations() {
       setError(insertError.message);
     } else {
       if (customerDecision === "Follow-up Again") {
-        await supabase.from("follow_ups").insert({
+        await getSupabase().from("follow_ups").insert({
           enquiry_id: selectedEnquiry,
           employee_id: user.id,
           scheduled_date: nextFollowUpDate,
@@ -180,7 +180,7 @@ export default function Negotiations() {
         : customerDecision === "Not Confirmed"
           ? "Lost"
           : "Follow-up";
-      const { error: statusError } = await supabase.from("enquiries")
+      const { error: statusError } = await getSupabase().from("enquiries")
         .update({ status: nextStatus, updated_at: new Date().toISOString() })
         .eq("id", selectedEnquiry).neq("status", "Won").neq("status", "Lost");
       if (statusError) setError(`Negotiation saved, but enquiry status was not updated: ${statusError.message}`);

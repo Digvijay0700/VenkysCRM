@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { getSupabase } from "../lib/supabase";
 
 type RecentEnquiry = {
   id: string;
@@ -27,14 +27,14 @@ export default function AdminDashboard() {
     async function loadDashboard() {
       const [customers, enquiries, followUps, quotations, recent, statuses] =
         await Promise.all([
-          supabase.from("customers").select("id", { count: "exact", head: true }),
-          supabase.from("enquiries").select("id", { count: "exact", head: true }),
-          supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("is_completed", false),
-          supabase.from("quotation_requests").select("id", { count: "exact", head: true }),
-          supabase.from("enquiries")
+          getSupabase().from("customers").select("id", { count: "exact", head: true }),
+          getSupabase().from("enquiries").select("id", { count: "exact", head: true }),
+          getSupabase().from("follow_ups").select("id", { count: "exact", head: true }).eq("is_completed", false),
+          getSupabase().from("quotation_requests").select("id", { count: "exact", head: true }),
+          getSupabase().from("enquiries")
             .select("id, customer_name, phone, source, status, created_at")
             .order("created_at", { ascending: false }).limit(7),
-          supabase.from("enquiries").select("status"),
+          getSupabase().from("enquiries").select("status"),
         ]);
 
       const failure = customers.error || enquiries.error || followUps.error ||

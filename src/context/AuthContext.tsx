@@ -33,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const client = supabase;
     if (!client) {
-      setLoading(false);
+      setAuthLoading(false);
       return;
     }
 
@@ -45,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setSession(data.session);
       setUser(data.session?.user ?? null);
-      setLoading(false);
+      setAuthLoading(false);
     });
 
     const {
@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } = client.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       setUser(newSession?.user ?? null);
-      setLoading(false);
+      setAuthLoading(false);
     });
 
     return () => {
@@ -73,9 +73,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const client = supabase;
+      if (!client) {
+        setRole(null);
+        setIsActive(null);
+        setRoleLoading(false);
+        return;
+      }
+
       setRoleLoading(true);
 
-      const { data, error } = await supabase
+      const { data, error } = await client
         .from("profiles")
         .select("role, is_active")
         .eq("id", user.id)
@@ -96,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsActive(data.is_active === true);
 
         if (data.is_active !== true) {
-          await supabase.auth.signOut();
+          await client.auth.signOut();
           if (!active) return;
           setUser(null);
           setSession(null);

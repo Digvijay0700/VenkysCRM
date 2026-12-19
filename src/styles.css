@@ -2464,6 +2464,134 @@ body {
   margin-bottom: 18px;
 }
 
+.employee-home-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.employee-home-columns .employee-recent-panel {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.employee-reminders-panel {
+  position: sticky;
+  top: 16px;
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid #e7edf5;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgba(20, 43, 77, .045);
+}
+
+.employee-reminders-heading,
+.employee-reminder-group h3,
+.employee-reminder-group li a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.employee-reminders-heading {
+  margin-bottom: 14px;
+}
+
+.employee-reminders-heading .dashboard-eyebrow {
+  margin: 0 0 4px;
+  font-size: 9px;
+}
+
+.employee-reminders-heading h2 {
+  margin: 0;
+  color: #1b3152;
+  font-size: 15px;
+  letter-spacing: -.02em;
+}
+
+.employee-reminders-heading > a,
+.employee-reminder-more {
+  color: #3478ed;
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.employee-reminder-group {
+  margin: 0;
+  padding: 10px 0 8px;
+  border-top: 1px solid #edf1f6;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.employee-reminder-group h3 {
+  margin: 0 0 7px;
+  color: #43556e;
+  font-size: 11px;
+}
+
+.employee-reminder-group h3 strong {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  border-radius: 50%;
+  color: #47617f;
+  background: #edf3fa;
+  font-size: 10px;
+}
+
+.employee-reminder-overdue h3 span { color: #bd3f3f; }
+.employee-reminder-overdue h3 strong { color: #bd3f3f; background: #fff0f0; }
+.employee-reminder-today h3 span { color: #a35d12; }
+.employee-reminder-today h3 strong { color: #a35d12; background: #fff4e5; }
+
+.employee-reminder-group ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.employee-reminder-group li a {
+  min-height: 36px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #304761;
+  font-size: 10px;
+  text-decoration: none;
+  transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+
+.employee-reminder-group li a:hover { border-color: #dce7f5; background: #f5f8fc; transform: translateX(2px); }
+.employee-reminder-group li a:focus-visible { outline: 3px solid rgba(38, 126, 226, .3); outline-offset: 2px; }
+.employee-reminder-group li a strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.employee-reminder-group li a span { flex: 0 0 auto; color: #75859a; font-variant-numeric: tabular-nums; }
+.employee-reminder-group li a .employee-reminder-arrow { color: #3478ed; font-size: 13px; opacity: 0; transition: opacity .15s ease; }
+.employee-reminder-group li a:hover .employee-reminder-arrow,
+.employee-reminder-group li a:focus-visible .employee-reminder-arrow { opacity: 1; }
+
+.employee-reminder-empty {
+  margin: 0;
+  padding: 3px 7px 5px;
+  color: #8795a8;
+  font-size: 10px;
+}
+
+.employee-reminder-more { display: inline-block; padding: 5px 7px 0; }
+
 .employee-section-heading {
   display: flex;
   justify-content: space-between;
@@ -2575,6 +2703,10 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
+  .employee-home-columns {
+    grid-template-columns: minmax(0, 1fr) 265px;
+  }
+
   .admin-dashboard > .dashboard-panel:last-child .dashboard-quick-links {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -2583,6 +2715,14 @@ body {
 @media (max-width: 900px) {
   .dashboard-sections {
     grid-template-columns: 1fr;
+  }
+
+  .employee-home-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .employee-reminders-panel {
+    position: static;
   }
 
   .dashboard-stats {
@@ -2998,3 +3138,5 @@ body {
 }
 
 /* ===== END ADVANCE PAYMENTS PAGE ===== */
+.quick-enquiry-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:#10243e80;backdrop-filter:blur(5px);animation:qfade .2s ease}.quick-enquiry-dialog{position:relative;width:min(560px,100%);max-height:90vh;overflow:auto;border-radius:14px;background:white;padding:26px;box-shadow:0 24px 80px #091b3280;animation:qscale .2s ease}.quick-enquiry-dialog h2{margin:0 0 20px}.quick-enquiry-close{position:absolute;right:16px;top:14px;border:0;background:none;font-size:26px}.quick-enquiry-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.quick-enquiry-form label{display:grid;gap:5px;font-size:13px;color:#455a70}.quick-enquiry-form input,.quick-enquiry-form select,.quick-enquiry-form textarea{width:100%;padding:10px;border:1px solid #ccd7e3;border-radius:7px;font:inherit}.quick-enquiry-wide{grid-column:1/-1}.quick-enquiry-actions{display:flex;justify-content:flex-end;gap:10px}.quick-enquiry-actions button{padding:10px 14px;border-radius:7px}.quick-enquiry-actions button:disabled{opacity:.55}@keyframes qfade{from{opacity:0}to{opacity:1}}@keyframes qscale{from{transform:scale(.97)}to{transform:scale(1)}}@media(max-width:560px){.quick-enquiry-form{grid-template-columns:1fr}.quick-enquiry-wide{grid-column:1}}@media(prefers-reduced-motion:reduce){.quick-enquiry-backdrop,.quick-enquiry-dialog{animation:none}}
+.quick-enquiry-backdrop{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;overflow-y:auto;align-content:center;padding:24px;box-sizing:border-box}.quick-enquiry-dialog{width:min(560px,100%);max-height:min(90vh,760px);max-height:min(90dvh,760px);overflow-y:auto}.quick-enquiry-close{width:36px!important;height:36px!important;min-height:36px!important;padding:0!important;display:grid;place-items:center;border:0!important;background:transparent!important;box-shadow:none!important;color:#52657b;font-size:24px!important;line-height:1}.quick-enquiry-form input,.quick-enquiry-form select{height:38px;min-height:38px}.quick-enquiry-form textarea{min-height:96px}.quick-enquiry-form button{height:auto;min-height:42px}
